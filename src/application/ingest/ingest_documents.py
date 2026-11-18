@@ -6,6 +6,7 @@ from uuid import UUID
 from src.domain.entities import Chunk, Document, Page
 from src.domain.exceptions import (
     DocumentReplacementError,
+    EmbeddingUnavailableError,
     InvalidChunkingError,
     InvalidDocumentError,
 )
@@ -92,9 +93,15 @@ class IngestDocuments:
                 report.failed.append((document.file_name, "el PDF no tiene texto"))
                 continue
 
-            embeddings = await self._embedder.embed_documents(
-                [text for _, text in pieces]
-            )
+            try:
+                embeddings = await self._embedder.embed_documents(
+                    [text for _, text in pieces]
+                )
+            except EmbeddingUnavailableError:
+                report.failed.append(
+                    (source.name, "el servicio de embeddings no está disponible")
+                )
+                continue
             chunks = [
                 Chunk(page=page, index=index, content=text, embedding=embedding)
                 for index, ((page, text), embedding) in enumerate(
