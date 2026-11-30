@@ -21,6 +21,7 @@ def resources(monkeypatch: MonkeyPatch) -> SimpleNamespace:
         voyage_api_key=SecretStr("test-voyage"),
         embedding_model="test-embedding",
         retrieval_max_distance=0.25,
+        retrieval_out_of_scope_distance=0.65,
     )
     engine = SimpleNamespace(dispose=AsyncMock())
     llm = SimpleNamespace(generate=AsyncMock(), aclose=AsyncMock())

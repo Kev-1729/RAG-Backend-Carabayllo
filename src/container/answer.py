@@ -47,6 +47,7 @@ async def answer_services() -> AsyncIterator[AnswerServices]:
             ),
             retriever=SqlAlchemyChunkRetriever(session_factory),
             max_distance=settings.retrieval_max_distance,
+            out_of_scope_distance=settings.retrieval_out_of_scope_distance,
         )
         yield AnswerServices(
             ConversationQuery(

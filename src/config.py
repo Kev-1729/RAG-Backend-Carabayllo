@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     embedding_model: str = "voyage-4"
     chunk_size: int = Field(default=1000, gt=0)
     retrieval_max_distance: float = Field(default=0.5, ge=0, le=2)
+    retrieval_out_of_scope_distance: float = Field(default=0.65, ge=0, le=2)
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
