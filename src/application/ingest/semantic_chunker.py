@@ -18,6 +18,7 @@ DEFAULT_WINDOW_CHARS = 60_000
 _PARAGRAPH_OVERHEAD = 8  # número y salto de línea que se agregan en el prompt
 
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+_RANGE_LIST = re.compile(r"\[\s*(?:\[\s*\d+\s*,\s*\d+\s*\]\s*,?\s*)+\]")
 
 
 class SemanticChunker:
@@ -114,8 +115,18 @@ def _parse_ranges(raw: str, count: int) -> list[tuple[int, int]] | None:
     fenced = _JSON_FENCE.search(payload)
     if fenced:
         payload = fenced.group(1).strip()
+    # Si el modelo agrega comentarios, vale la última lista de rangos válida.
+    candidates = [payload, *reversed(_RANGE_LIST.findall(raw))]
+    for candidate in candidates:
+        ranges = _ranges_from_json(candidate, count)
+        if ranges is not None:
+            return ranges
+    return None
+
+
+def _ranges_from_json(text: str, count: int) -> list[tuple[int, int]] | None:
     try:
-        data = json.loads(payload)
+        data = json.loads(text)
     except json.JSONDecodeError:
         return None
     if not isinstance(data, list):

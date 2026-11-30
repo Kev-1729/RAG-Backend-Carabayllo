@@ -67,6 +67,24 @@ async def test_retries_once_after_invalid_json_then_succeeds() -> None:
     assert llm.calls == 2
 
 
+async def test_uses_the_last_valid_list_when_the_model_adds_commentary() -> None:
+    llm = FakeLLM(
+        "[[1, 1], [2, 2]]\n\nNota: el párrafo 2 es un anexo.\n"
+        "Corrección: la respuesta final es:\n[[1, 2]]"
+    )
+    pieces = await SemanticChunker(llm, max_chars=1000).split(pages(("Uno.", "Dos.")))
+
+    assert pieces == [(1, "Uno.\n\nDos.")]
+    assert llm.calls == 1
+
+
+async def test_commentary_without_a_valid_list_is_still_rejected() -> None:
+    llm = FakeLLM("Nota: [[1, 3]] no cubre.", "Otra vez [[2, 2]] sin cubrir todo.")
+
+    with pytest.raises(InvalidChunkingError):
+        await SemanticChunker(llm, max_chars=1000).split(pages(("Uno.", "Dos.")))
+
+
 async def test_raises_after_two_invalid_responses() -> None:
     llm = FakeLLM("basura", "[[1, 1], [3, 3]]")
     with pytest.raises(InvalidChunkingError):
