@@ -55,6 +55,7 @@ class ChatMessage:
     role: str
     content: str
     created_at: datetime
+    sources: tuple[AnswerSource, ...] = ()
 
 
 @dataclass(frozen=True)

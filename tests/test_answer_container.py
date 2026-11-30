@@ -21,6 +21,8 @@ def resources(monkeypatch: MonkeyPatch) -> SimpleNamespace:
         voyage_api_key=SecretStr("test-voyage"),
         embedding_model="test-embedding",
         retrieval_max_distance=0.25,
+        retrieval_out_of_scope_distance=0.9,
+        llm_max_output_tokens=3000,
     )
     engine = SimpleNamespace(dispose=AsyncMock())
     llm = SimpleNamespace(generate=AsyncMock(), aclose=AsyncMock())
@@ -81,7 +83,7 @@ async def test_resources_are_shared_and_closed_on_exit(
     resources.engine_factory.assert_called_once()
     resources.rating_factory.assert_called_once_with(resources.session_factory)
     resources.llm_factory.assert_called_once_with(
-        api_key="test-anthropic", model="test-llm"
+        api_key="test-anthropic", model="test-llm", max_tokens=3000
     )
     resources.embedder_factory.assert_called_once_with(
         api_key="test-voyage",
@@ -121,6 +123,26 @@ async def test_container_passes_configured_threshold(
         result = await services.conversation_query.execute(Query("pregunta"))
     assert result.text == ABSTENTION_MESSAGE
     resources.llm.generate.assert_not_awaited()
+
+
+async def test_container_passes_configured_out_of_scope_distance(
+    resources: SimpleNamespace,
+) -> None:
+    resources.retriever.search_similar.return_value = [
+        RetrievedChunk(
+            UUID(int=1),
+            "Licencias",
+            "licencias.pdf",
+            1,
+            "Texto",
+            0.7,
+            chunk_id=UUID(int=99),
+        )
+    ]
+    async with answer.answer_services() as services:
+        result = await services.conversation_query.execute(Query("pregunta"))
+    # 0,7 supera el valor por defecto (0,65) pero no el configurado (0,9).
+    assert result.text == ABSTENTION_MESSAGE
 
 
 async def test_engine_is_disposed_even_if_llm_close_fails(

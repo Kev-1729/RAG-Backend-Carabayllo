@@ -80,9 +80,12 @@ def test_stream_returns_text_then_saved_answer(monkeypatch: pytest.MonkeyPatch) 
     ("body", "status"),
     [
         ({"question": "  "}, 422),
-        ({"question": "q", "conversation_id": "invalid"}, 422),
-        ({"question": "q", "conversation_id": str(UUID(int=1))}, 404),
-        ({"question": "q"}, 503),
+        ({"question": "Requisitos de licencia", "conversation_id": "invalid"}, 422),
+        (
+            {"question": "Requisitos de licencia", "conversation_id": str(UUID(int=1))},
+            404,
+        ),
+        ({"question": "Requisitos de licencia"}, 503),
     ],
 )
 def test_stream_returns_http_errors_before_first_event(
@@ -122,7 +125,9 @@ def test_error_after_text_uses_terminal_sse_event(
         "private detail"
     )
     with _client(monkeypatch, use_case) as client:
-        response = client.post("/query/stream", json={"question": "q"})
+        response = client.post(
+            "/query/stream", json={"question": "Requisitos de licencia"}
+        )
     assert response.status_code == 200
     events = parse_events(response.text)
     assert [name for name, _ in events] == ["delta", "error"]
@@ -180,7 +185,7 @@ async def test_disconnection_releases_provider_without_saving(mode: str) -> None
             request_sent = True
             return {
                 "type": "http.request",
-                "body": b'{"question":"q"}',
+                "body": b'{"question":"Requisitos de licencia"}',
                 "more_body": False,
             }
         await waiting.wait()

@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -48,11 +49,14 @@ class MemoryConversations:
         self.messages: dict[UUID, list[ChatMessage]] = {}
 
     async def history(
-        self, conversation_id: UUID, limit: int
+        self, conversation_id: UUID, limit: int, with_sources: bool = False
     ) -> tuple[ChatMessage, ...]:
         if conversation_id not in self.messages:
             raise ConversationNotFoundError()
-        return tuple(self.messages[conversation_id][-limit:])
+        messages = self.messages[conversation_id][-limit:]
+        if with_sources:
+            return tuple(messages)
+        return tuple(replace(message, sources=()) for message in messages)
 
     async def save_exchange(
         self, conversation_id: UUID | None, question: str, answer: Answer
@@ -64,7 +68,11 @@ class MemoryConversations:
             raise ConversationNotFoundError()
         user = ChatMessage(uuid4(), "user", question, datetime.now(timezone.utc))
         assistant = ChatMessage(
-            uuid4(), "assistant", answer.text, datetime.now(timezone.utc)
+            uuid4(),
+            "assistant",
+            answer.text,
+            datetime.now(timezone.utc),
+            answer.sources,
         )
         self.messages[conversation_id].extend([user, assistant])
         return conversation_id, assistant.id
@@ -225,6 +233,8 @@ def test_http_continuation_persists_and_recovers_separate_conversations(
             "assistant",
         ]
         assert history.json()[0]["content"] == "Licencia de bodega"
+        assert history.json()[0]["sources"] == []
+        assert history.json()[1]["sources"] == [{"document": "Licencias", "page": 2}]
         assert history.json()[-1]["id"] == second.json()["message_id"]
         assert len(client.get(f"/conversations/{identifier}?limit=2").json()) == 2
         other = client.post("/query", json={"question": "Otro tema"}).json()

@@ -52,7 +52,7 @@ async def test_stream_emits_text_before_final_answer_and_keeps_usage_and_referen
 ):
     generation = Generation("Uno dos", "actual-model", 30, 7)
     use_case, llm, _, _, closed = setup_query(["Uno ", "dos", generation])
-    async with aclosing(use_case.stream(Query("q"))) as stream:
+    async with aclosing(use_case.stream(Query("Requisitos de licencia"))) as stream:
         assert await anext(stream) == "Uno "
         assert closed == []
         assert await anext(stream) == "dos"
@@ -96,7 +96,7 @@ async def test_stream_abstains_without_calling_provider_when_context_is_missing(
     None
 ):
     use_case, llm, _, _, _ = setup_query([], relevant=False)
-    events = [event async for event in use_case.stream(Query("q"))]
+    events = [event async for event in use_case.stream(Query("Requisitos de licencia"))]
     assert events == [
         ABSTENTION_MESSAGE,
         Answer(ABSTENTION_MESSAGE, input_tokens=0, output_tokens=0),
@@ -110,7 +110,7 @@ async def test_stream_model_abstention_keeps_usage_but_has_no_references() -> No
     use_case, _, _, _, _ = setup_query(
         [text[:10], text[10:], Generation(text, "model", 20, 8)]
     )
-    events = [event async for event in use_case.stream(Query("q"))]
+    events = [event async for event in use_case.stream(Query("Requisitos de licencia"))]
     assert events[-1] == Answer(
         ABSTENTION_MESSAGE, model="model", input_tokens=20, output_tokens=8
     )
@@ -134,7 +134,7 @@ async def test_invalid_or_failed_stream_never_emits_final_answer(
     use_case, _, _, _, closed = setup_query(events)
     received: list[str | Answer] = []
     with pytest.raises(LLMUnavailableError):
-        async for event in use_case.stream(Query("q")):
+        async for event in use_case.stream(Query("Requisitos de licencia")):
             received.append(event)
     assert not any(isinstance(event, Answer) for event in received)
     assert closed == [True]
@@ -142,7 +142,7 @@ async def test_invalid_or_failed_stream_never_emits_final_answer(
 
 async def test_early_close_closes_provider_without_completing_answer() -> None:
     use_case, _, _, _, closed = setup_query(["Uno", "Dos", Generation("UnoDos")])
-    stream = use_case.stream(Query("q"))
+    stream = use_case.stream(Query("Requisitos de licencia"))
     assert await anext(stream) == "Uno"
     await stream.aclose()
     assert closed == [True]
@@ -163,7 +163,7 @@ async def test_cancellation_while_waiting_for_text_closes_provider() -> None:
             closed.set()
 
     llm.stream.side_effect = blocked
-    stream = use_case.stream(Query("q"))
+    stream = use_case.stream(Query("Requisitos de licencia"))
     assert await anext(stream) == "Uno"
     task = asyncio.create_task(anext(stream))
     await asyncio.wait_for(waiting.wait(), timeout=2)
@@ -191,5 +191,5 @@ async def test_retrieval_failure_propagates_without_opening_provider(
     method = embedder.embed_query if stage == "embedding" else retriever.search_similar
     method.side_effect = error
     with pytest.raises(type(error)):
-        _ = [event async for event in use_case.stream(Query("q"))]
+        _ = [event async for event in use_case.stream(Query("Requisitos de licencia"))]
     llm.stream.assert_not_called()

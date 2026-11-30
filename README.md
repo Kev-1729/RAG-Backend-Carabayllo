@@ -168,12 +168,14 @@ Copia `.env.example` a `.env` y completa los valores. **Nunca subas `.env` al re
 | `API_MAX_BODY_BYTES` | No | Tamaño máximo del cuerpo POST. Por defecto 16384 bytes |
 | `API_BODY_TIMEOUT_SECONDS` | No | Tiempo para recibir el cuerpo POST. Por defecto 10 segundos |
 | `LLM_MODEL` | Sí | Modelo a usar, p. ej. `claude-sonnet-5-5` |
+| `LLM_MAX_OUTPUT_TOKENS` | No | Tope de tokens de salida por respuesta de Claude, entre 256 y 16000. Por defecto `4096`. Si una respuesta lo alcanza se trata como fallo del servicio, así que conviene un valor holgado; la ingesta con corte semántico usa su propio tope |
 | `DATABASE_URL` | Sí | Conexión a PostgreSQL. En Supabase: **Connect → Direct → Session pooler**, cambiando `postgresql://` por `postgresql+asyncpg://` y agregando `?ssl=require` |
 | `CORS_ALLOW_ORIGINS` | No | Orígenes permitidos separados por coma |
 | `VOYAGE_API_KEY` | Sí | API key de Voyage AI ([dashboard.voyageai.com](https://dashboard.voyageai.com)). Sin método de pago el límite es de 3 peticiones por minuto |
 | `EMBEDDING_MODEL` | No | Modelo de embeddings. Por defecto `voyage-4`; debe generar vectores de 1024 dimensiones |
 | `CHUNK_SIZE` | No | Tope en caracteres para un grupo de varios párrafos. Por defecto `1000`. Un párrafo solo no se corta |
 | `RETRIEVAL_MAX_DISTANCE` | No | Distancia coseno máxima aceptada, entre 0 y 2. Por defecto `0.5`, valor inicial pendiente de calibración con preguntas reales |
+| `RETRIEVAL_OUT_OF_SCOPE_DISTANCE` | No | Sin fragmentos relevantes, distancia mínima a partir de la cual la pregunta se considera ajena a los trámites y se responde con el mensaje de fuera de alcance en lugar del de falta de información. Por defecto `0.65`; nunca queda por debajo de `RETRIEVAL_MAX_DISTANCE` |
 
 ---
 
@@ -275,6 +277,10 @@ curl -X POST http://localhost:8000/query \
 ### Consultas RAG
 
 `POST /query` genera el embedding de la pregunta, busca hasta cinco fragmentos de documentos vigentes y conserva únicamente aquellos cuya distancia es menor o igual a `RETRIEVAL_MAX_DISTANCE`. Claude recibe la pregunta y ese contexto, con instrucciones de responder solo a partir de los documentos y citar las fuentes numeradas.
+
+Antes de buscar, los mensajes que no son una consulta (saludos, agradecimientos y despedidas, preguntas sobre qué puede hacer el asistente, y texto sin sentido) se responden con un mensaje fijo, sin generar el embedding, sin buscar y sin llamar a Claude. Solo se detectan mensajes completos: "Hola, ¿cómo saco mi licencia?" es una consulta y sigue el flujo normal. Las reglas están en `src/application/answer/question_gate.py` y se verifican con `evaluations/datasets/gate_reference_v1.json`.
+
+Si no hay fragmentos relevantes, la respuesta distingue dos casos sin llamar a Claude: si el fragmento más cercano está a más de `RETRIEVAL_OUT_OF_SCOPE_DISTANCE`, la pregunta se considera ajena a los trámites y se responde con el mensaje de fuera de alcance; si no, se responde que falta información en los documentos. Cuando sí hay contexto, Claude usa uno de esos dos mismos mensajes si no puede responder o si la pregunta es ajena.
 
 Toda respuesta exitosa incluye `answer`, `sources`, `conversation_id` y `message_id`, también cuando el asistente se abstiene. Por ejemplo:
 

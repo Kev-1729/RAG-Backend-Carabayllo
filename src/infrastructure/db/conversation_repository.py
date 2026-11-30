@@ -9,13 +9,15 @@ from sqlalchemy.exc import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.domain.entities import Answer, ChatMessage
+from src.domain.entities import Answer, AnswerSource, ChatMessage
 from src.domain.exceptions import (
     ConversationNotFoundError,
     ConversationUnavailableError,
 )
 from src.infrastructure.db.models import (
+    ChunkModel,
     ConversationModel,
+    DocumentModel,
     MessageModel,
     MessageReferenceModel,
 )
@@ -34,7 +36,7 @@ class SqlAlchemyConversationRepository:
         self._session_factory = session_factory
 
     async def history(
-        self, conversation_id: UUID, limit: int
+        self, conversation_id: UUID, limit: int, with_sources: bool = False
     ) -> tuple[ChatMessage, ...]:
         if limit <= 0:
             raise ValueError("limit must be positive")
@@ -52,12 +54,59 @@ class SqlAlchemyConversationRepository:
                         .limit(limit)
                     )
                 ).all()
+                ordered = tuple(reversed(messages))
+                sources = (
+                    await self._sources(
+                        session, [m.id for m in ordered if m.role == "assistant"]
+                    )
+                    if with_sources
+                    else {}
+                )
                 return tuple(
-                    ChatMessage(m.id, m.role, m.content, m.created_at)
-                    for m in reversed(messages)
+                    ChatMessage(
+                        m.id, m.role, m.content, m.created_at, sources.get(m.id, ())
+                    )
+                    for m in ordered
                 )
         except _UNAVAILABLE as error:
             raise ConversationUnavailableError() from error
+
+    @staticmethod
+    async def _sources(
+        session: AsyncSession, message_ids: list[UUID]
+    ) -> dict[UUID, tuple[AnswerSource, ...]]:
+        """Reconstruye las fuentes de cada respuesta con el orden de su numeración.
+
+        La respuesta numera las fuentes por documento y página, en el orden de
+        relevancia de los fragmentos; aquí se repite esa regla sobre las referencias
+        guardadas para que [1], [2]... coincidan al reabrir la conversación.
+        """
+        if not message_ids:
+            return {}
+        rows = await session.execute(
+            select(
+                MessageReferenceModel.message_id,
+                DocumentModel.id,
+                DocumentModel.title,
+                DocumentModel.file_name,
+                ChunkModel.page,
+            )
+            .join(ChunkModel, ChunkModel.id == MessageReferenceModel.chunk_id)
+            .join(DocumentModel, DocumentModel.id == ChunkModel.document_id)
+            .where(MessageReferenceModel.message_id.in_(message_ids))
+            .order_by(MessageReferenceModel.message_id, MessageReferenceModel.rank)
+        )
+        grouped: dict[UUID, list[AnswerSource]] = {}
+        seen: set[tuple[UUID, UUID, int]] = set()
+        for message_id, document_id, title, file_name, page in rows.all():
+            key = (message_id, document_id, page)
+            if key in seen:
+                continue
+            seen.add(key)
+            grouped.setdefault(message_id, []).append(
+                AnswerSource(document_id, title or file_name, page)
+            )
+        return {message_id: tuple(items) for message_id, items in grouped.items()}
 
     async def save_exchange(
         self, conversation_id: UUID | None, question: str, answer: Answer

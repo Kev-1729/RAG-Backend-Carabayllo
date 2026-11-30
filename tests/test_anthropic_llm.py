@@ -29,3 +29,31 @@ async def test_adapter_returns_actual_model_and_provider_usage(
     assert result == Generation("Uno dos", "actual-model-version", 321, 45)
     assert create.await_args is not None
     assert create.await_args.kwargs["model"] == "configured-alias"
+    assert create.await_args.kwargs["max_tokens"] == 16000
+
+
+async def test_configured_output_cap_is_sent_to_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="Uno")],
+        model="actual-model-version",
+        usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+    )
+    create = AsyncMock(return_value=response)
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    monkeypatch.setattr(
+        anthropic_llm.anthropic, "AsyncAnthropic", Mock(return_value=client)
+    )
+    llm = anthropic_llm.AnthropicLLM("test-key", "model", max_tokens=1500)
+
+    await llm.generate("system", "question")
+
+    assert create.await_args is not None
+    assert create.await_args.kwargs["max_tokens"] == 1500
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_non_positive_output_cap_is_rejected(value: int) -> None:
+    with pytest.raises(ValueError, match="max_tokens"):
+        anthropic_llm.AnthropicLLM("test-key", "model", max_tokens=value)
