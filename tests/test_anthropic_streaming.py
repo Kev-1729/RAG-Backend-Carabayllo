@@ -118,6 +118,7 @@ async def test_sdk_stream_is_incremental_and_reports_final_usage(
         payload = json.loads(requests[0].content)
         assert payload["stream"] is True
         assert payload["model"] == "configured-model"
+        assert payload["max_tokens"] == 16000
         assert payload["system"] == "system"
         assert payload["messages"] == [{"role": "user", "content": "question"}]
     finally:

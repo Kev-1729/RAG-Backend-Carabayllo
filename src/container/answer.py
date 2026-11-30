@@ -35,6 +35,7 @@ async def answer_services() -> AsyncIterator[AnswerServices]:
         llm = AnthropicLLM(
             api_key=settings.anthropic_api_key.get_secret_value(),
             model=settings.llm_model,
+            max_tokens=settings.llm_max_output_tokens,
         )
         stack.push_async_callback(llm.aclose)
         session_factory = create_session_factory(engine)

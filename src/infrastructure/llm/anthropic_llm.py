@@ -8,9 +8,12 @@ from src.domain.exceptions import LLMUnavailableError
 
 
 class AnthropicLLM:
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, max_tokens: int = 16000) -> None:
+        if max_tokens <= 0:
+            raise ValueError("max_tokens must be positive")
         self._client = anthropic.AsyncAnthropic(api_key=api_key)
         self._model = model
+        self._max_tokens = max_tokens
 
     async def aclose(self) -> None:
         await self._client.close()
@@ -21,7 +24,7 @@ class AnthropicLLM:
         try:
             async with self._client.messages.stream(
                 model=self._model,
-                max_tokens=16000,
+                max_tokens=self._max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
                 output_config={"effort": "low"},
@@ -57,7 +60,7 @@ class AnthropicLLM:
         try:
             response = await self._client.messages.create(
                 model=self._model,
-                max_tokens=16000,
+                max_tokens=self._max_tokens,
                 system=system,
                 messages=[{"role": "user", "content": prompt}],
                 output_config={"effort": "low"},

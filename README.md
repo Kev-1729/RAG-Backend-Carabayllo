@@ -168,6 +168,7 @@ Copia `.env.example` a `.env` y completa los valores. **Nunca subas `.env` al re
 | `API_MAX_BODY_BYTES` | No | Tamaño máximo del cuerpo POST. Por defecto 16384 bytes |
 | `API_BODY_TIMEOUT_SECONDS` | No | Tiempo para recibir el cuerpo POST. Por defecto 10 segundos |
 | `LLM_MODEL` | Sí | Modelo a usar, p. ej. `claude-sonnet-5-5` |
+| `LLM_MAX_OUTPUT_TOKENS` | No | Tope de tokens de salida por respuesta de Claude, entre 256 y 16000. Por defecto `4096`. Si una respuesta lo alcanza se trata como fallo del servicio, así que conviene un valor holgado; la ingesta con corte semántico usa su propio tope |
 | `DATABASE_URL` | Sí | Conexión a PostgreSQL. En Supabase: **Connect → Direct → Session pooler**, cambiando `postgresql://` por `postgresql+asyncpg://` y agregando `?ssl=require` |
 | `CORS_ALLOW_ORIGINS` | No | Orígenes permitidos separados por coma |
 | `VOYAGE_API_KEY` | Sí | API key de Voyage AI ([dashboard.voyageai.com](https://dashboard.voyageai.com)). Sin método de pago el límite es de 3 peticiones por minuto |

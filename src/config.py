@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     voyage_api_key: SecretStr
     embedding_model: str = "voyage-4"
     chunk_size: int = Field(default=1000, gt=0)
+    llm_max_output_tokens: int = Field(default=4096, ge=256, le=16000)
     retrieval_max_distance: float = Field(default=0.5, ge=0, le=2)
     retrieval_out_of_scope_distance: float = Field(default=0.65, ge=0, le=2)
 
