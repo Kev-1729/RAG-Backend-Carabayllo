@@ -33,7 +33,7 @@ class RatingRepository(Protocol):
 
 class ConversationRepository(Protocol):
     async def history(
-        self, conversation_id: UUID, limit: int
+        self, conversation_id: UUID, limit: int, with_sources: bool = False
     ) -> tuple[ChatMessage, ...]: ...
 
     async def save_exchange(

@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from src.domain.entities import Answer, AnswerReference
+from src.domain.entities import Answer, AnswerReference, AnswerSource
 from src.domain.exceptions import (
     ConversationNotFoundError,
     ConversationUnavailableError,
@@ -42,6 +42,75 @@ async def test_history_is_scoped_limited_and_chronological() -> None:
     assert "WHERE messages.conversation_id" in str(statement)
     assert "ORDER BY messages.created_at DESC" in str(statement)
     assert 10 in statement.params.values()
+
+
+async def test_history_without_sources_does_not_query_references() -> None:
+    repo, session = repository()
+    session.get.return_value = object()
+    now = datetime.now(timezone.utc)
+    rows = [
+        SimpleNamespace(id=UUID(int=2), role="assistant", content="a", created_at=now)
+    ]
+    session.scalars.return_value = Mock(all=Mock(return_value=rows))
+
+    result = await repo.history(UUID(int=3), 10)
+
+    session.execute.assert_not_awaited()
+    assert result[0].sources == ()
+
+
+async def test_history_sources_follow_answer_numbering_without_duplicates() -> None:
+    repo, session = repository()
+    session.get.return_value = object()
+    now = datetime.now(timezone.utc)
+    rows = [
+        SimpleNamespace(id=UUID(int=i), role=role, content=role, created_at=now)
+        for i, role in [(11, "assistant"), (10, "user")]
+    ]
+    session.scalars.return_value = Mock(all=Mock(return_value=rows))
+    doc_a, doc_b = UUID(int=100), UUID(int=200)
+    session.execute.return_value = Mock(
+        all=Mock(
+            return_value=[
+                (UUID(int=11), doc_a, "Licencias", "licencias.pdf", 2),
+                (UUID(int=11), doc_a, "Licencias", "licencias.pdf", 2),
+                (UUID(int=11), doc_b, "", "tributos.pdf", 5),
+                (UUID(int=11), doc_a, "Licencias", "licencias.pdf", 3),
+            ]
+        )
+    )
+
+    result = await repo.history(UUID(int=3), 10, with_sources=True)
+
+    user, assistant = result
+    assert user.sources == ()
+    assert assistant.sources == (
+        AnswerSource(doc_a, "Licencias", 2),
+        AnswerSource(doc_b, "tributos.pdf", 5),
+        AnswerSource(doc_a, "Licencias", 3),
+    )
+    statement = session.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    assert "ORDER BY message_references.message_id, message_references.rank" in str(
+        statement
+    )
+    assert [m for m in statement.params.values() if isinstance(m, list)] == [
+        [UUID(int=11)]
+    ]
+
+
+async def test_history_with_sources_skips_the_query_without_assistant_messages() -> (
+    None
+):
+    repo, session = repository()
+    session.get.return_value = object()
+    now = datetime.now(timezone.utc)
+    rows = [SimpleNamespace(id=UUID(int=1), role="user", content="q", created_at=now)]
+    session.scalars.return_value = Mock(all=Mock(return_value=rows))
+
+    result = await repo.history(UUID(int=3), 10, with_sources=True)
+
+    session.execute.assert_not_awaited()
+    assert result[0].sources == ()
 
 
 @pytest.mark.parametrize("existing", [False, True])
