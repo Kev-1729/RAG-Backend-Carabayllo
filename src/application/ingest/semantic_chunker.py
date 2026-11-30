@@ -12,15 +12,25 @@ SYSTEM_PROMPT = (
     "ni solapes, y cubrir todos los párrafos. No devuelvas el texto."
 )
 
+# Caracteres de párrafos por llamada al modelo (unos 15 000 tokens). Un documento más
+# largo, como un TUPA de cientos de páginas, se procesa por ventanas consecutivas.
+DEFAULT_WINDOW_CHARS = 60_000
+_PARAGRAPH_OVERHEAD = 8  # número y salto de línea que se agregan en el prompt
+
 _JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
 class SemanticChunker:
-    def __init__(self, llm: LLM, max_chars: int) -> None:
+    def __init__(
+        self, llm: LLM, max_chars: int, window_chars: int = DEFAULT_WINDOW_CHARS
+    ) -> None:
         if max_chars <= 0:
             raise ValueError("max_chars must be positive")
+        if window_chars <= 0:
+            raise ValueError("window_chars must be positive")
         self._llm = llm
         self._max_chars = max_chars
+        self._window_chars = window_chars
 
     async def split(self, pages: tuple[Page, ...]) -> list[tuple[int, str]]:
         numbered = [
@@ -29,12 +39,33 @@ class SemanticChunker:
         if not numbered:
             return []
 
-        ranges = await self._groups(len(numbered), numbered)
+        ranges: list[tuple[int, int]] = []
+        for first, last in self._windows(numbered):
+            window = numbered[first - 1 : last]
+            groups = await self._groups(len(window), window)
+            ranges.extend((start + first - 1, end + first - 1) for start, end in groups)
         pieces: list[tuple[int, str]] = []
         for start, end in ranges:
             group = numbered[start - 1 : end]
             pieces.extend(self._pack(group))
         return pieces
+
+    def _windows(self, numbered: list[tuple[int, str]]) -> list[tuple[int, int]]:
+        """Ventanas consecutivas de párrafos (inicio y fin, desde 1) que caben en una llamada.
+
+        Los grupos nunca cruzan el borde de una ventana. Un párrafo más grande que la
+        ventana forma su propia ventana.
+        """
+        windows: list[tuple[int, int]] = []
+        first, size = 1, 0
+        for index, (_, text) in enumerate(numbered, start=1):
+            cost = len(text) + _PARAGRAPH_OVERHEAD
+            if index > first and size + cost > self._window_chars:
+                windows.append((first, index - 1))
+                first, size = index, 0
+            size += cost
+        windows.append((first, len(numbered)))
+        return windows
 
     async def _groups(
         self, count: int, numbered: list[tuple[int, str]]
