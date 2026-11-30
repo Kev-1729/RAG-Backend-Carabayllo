@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-from src.domain.entities import AnswerSource
+from src.domain.entities import AnswerSource, Provenance
 
 
 class QueryRequest(BaseModel):
@@ -35,23 +35,26 @@ class SourceResponse(BaseModel):
     provenance: ProvenanceResponse | None = None
 
 
+def provenance_response(provenance: Provenance | None) -> ProvenanceResponse | None:
+    if provenance is None:
+        return None
+    return ProvenanceResponse(
+        source_url=provenance.source_url,
+        issuing_entity=provenance.issuing_entity,
+        norm_type=provenance.norm_type,
+        norm_number=provenance.norm_number,
+        published_at=provenance.published_at,
+        retrieved_at=provenance.retrieved_at,
+        validity_status=provenance.validity_status,
+        treatment=provenance.treatment,
+    )
+
+
 def source_response(source: AnswerSource) -> SourceResponse:
-    provenance = source.provenance
     return SourceResponse(
         document=source.document,
         page=source.page,
-        provenance=None
-        if provenance is None
-        else ProvenanceResponse(
-            source_url=provenance.source_url,
-            issuing_entity=provenance.issuing_entity,
-            norm_type=provenance.norm_type,
-            norm_number=provenance.norm_number,
-            published_at=provenance.published_at,
-            retrieved_at=provenance.retrieved_at,
-            validity_status=provenance.validity_status,
-            treatment=provenance.treatment,
-        ),
+        provenance=provenance_response(source.provenance),
     )
 
 

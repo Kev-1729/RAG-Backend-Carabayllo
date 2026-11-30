@@ -116,6 +116,7 @@ def _client(
             use_case,
             submit_rating or SubmitRating(AsyncMock(spec=RatingRepository)),
             limiter,
+            AsyncMock(),
         )
 
     monkeypatch.setattr(main, "answer_services", fake_resources)
