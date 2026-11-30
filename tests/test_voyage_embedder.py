@@ -10,14 +10,19 @@ from src.domain.ports import Embedder
 from src.infrastructure.embeddings import voyage_embedder
 
 
-def make_embedder(monkeypatch: MonkeyPatch) -> tuple[Embedder, AsyncMock]:
+def make_embedder(
+    monkeypatch: MonkeyPatch, sleep: AsyncMock | None = None
+) -> tuple[Embedder, AsyncMock]:
     embed = AsyncMock()
     monkeypatch.setattr(
         voyage_embedder.voyageai,
         "AsyncClient",
         Mock(return_value=SimpleNamespace(embed=embed)),
     )
-    return voyage_embedder.VoyageEmbedder("test", "voyage-4", 1024), embed
+    embedder = voyage_embedder.VoyageEmbedder(
+        "test", "voyage-4", 1024, sleep=sleep or AsyncMock()
+    )
+    return embedder, embed
 
 
 async def test_query_uses_query_input_with_configured_model_and_dimension(
@@ -102,3 +107,104 @@ async def test_unexpected_errors_are_not_masked(monkeypatch: MonkeyPatch) -> Non
 
     with pytest.raises(ValueError, match="invalid configuration"):
         await embedder.embed_query("pregunta")
+
+
+async def test_documents_wait_and_retry_when_the_rate_limit_is_hit(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    sleep = AsyncMock()
+    embedder, embed = make_embedder(monkeypatch, sleep)
+    vector = [0.5] * 1024
+    embed.side_effect = [
+        voyage_error.RateLimitError("limit"),
+        voyage_error.RateLimitError("limit"),
+        SimpleNamespace(embeddings=[vector]),
+    ]
+
+    result = await embedder.embed_documents(["documento"])
+
+    assert result == [tuple(vector)]
+    assert embed.await_count == 3
+    assert sleep.await_args_list == [
+        call(voyage_embedder.RATE_LIMIT_WAIT_SECONDS),
+        call(voyage_embedder.RATE_LIMIT_WAIT_SECONDS),
+    ]
+
+
+async def test_documents_give_up_after_the_last_rate_limited_attempt(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    sleep = AsyncMock()
+    embedder, embed = make_embedder(monkeypatch, sleep)
+    embed.side_effect = voyage_error.RateLimitError("limit")
+
+    with pytest.raises(EmbeddingUnavailableError):
+        await embedder.embed_documents(["documento"])
+
+    assert embed.await_count == voyage_embedder.RATE_LIMIT_ATTEMPTS
+    assert sleep.await_count == voyage_embedder.RATE_LIMIT_ATTEMPTS - 1
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [
+        voyage_error.APIConnectionError,
+        voyage_error.ServerError,
+        voyage_error.ServiceUnavailableError,
+        voyage_error.Timeout,
+    ],
+)
+async def test_other_provider_errors_are_not_retried_for_documents(
+    monkeypatch: MonkeyPatch, error_type: type[Exception]
+) -> None:
+    sleep = AsyncMock()
+    embedder, embed = make_embedder(monkeypatch, sleep)
+    embed.side_effect = error_type("down")
+
+    with pytest.raises(EmbeddingUnavailableError):
+        await embedder.embed_documents(["documento"])
+
+    assert embed.await_count == 1
+    sleep.assert_not_awaited()
+
+
+async def test_queries_never_wait_for_the_rate_limit(monkeypatch: MonkeyPatch) -> None:
+    sleep = AsyncMock()
+    embedder, embed = make_embedder(monkeypatch, sleep)
+    embed.side_effect = voyage_error.RateLimitError("limit")
+
+    with pytest.raises(EmbeddingUnavailableError):
+        await embedder.embed_query("pregunta")
+
+    assert embed.await_count == 1
+    sleep.assert_not_awaited()
+
+
+async def test_document_batches_are_limited_by_size_as_well_as_count(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    embedder, embed = make_embedder(monkeypatch)
+    big = "x" * 10_000
+    texts = [big, big, big, "corto"]
+    embed.side_effect = [
+        SimpleNamespace(embeddings=[[1.0], [2.0]]),
+        SimpleNamespace(embeddings=[[3.0], [4.0]]),
+    ]
+
+    result = await embedder.embed_documents(texts)
+
+    assert result == [(1.0,), (2.0,), (3.0,), (4.0,)]
+    assert [len(c.args[0]) for c in embed.await_args_list] == [2, 2]
+
+
+async def test_a_single_oversized_text_is_sent_alone(monkeypatch: MonkeyPatch) -> None:
+    embedder, embed = make_embedder(monkeypatch)
+    huge = "x" * (voyage_embedder.MAX_BATCH_CHARS + 1)
+    embed.side_effect = [
+        SimpleNamespace(embeddings=[[1.0]]),
+        SimpleNamespace(embeddings=[[2.0]]),
+    ]
+
+    await embedder.embed_documents([huge, "otro"])
+
+    assert [len(c.args[0]) for c in embed.await_args_list] == [1, 1]
