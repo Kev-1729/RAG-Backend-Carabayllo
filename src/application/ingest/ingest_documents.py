@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
-from src.domain.entities import Chunk, Document, Page
+from src.domain.entities import Chunk, Document, Page, Provenance
 from src.domain.exceptions import (
     DocumentReplacementError,
     EmbeddingUnavailableError,
@@ -18,6 +18,8 @@ class SourceFile:
     name: str
     content: bytes
     supersedes: UUID | None = None
+    title: str | None = None
+    provenance: Provenance | None = None
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,7 @@ class IngestionReport:
     ingested: list[IngestedDocument] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
+    without_provenance: list[str] = field(default_factory=list)
 
 
 class ParagraphChunker(Protocol):
@@ -89,10 +92,11 @@ class IngestDocuments:
                 continue
 
             document = Document(
-                title=_title_from_name(source.name),
+                title=source.title or _title_from_name(source.name),
                 file_name=source.name,
                 sha256=sha256,
                 pages=pages,
+                provenance=source.provenance,
             )
             try:
                 pieces = await self._chunker.split(document.pages)

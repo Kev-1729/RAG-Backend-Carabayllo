@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
 from src.application.ingest.ingest_documents import IngestDocuments, SourceFile
-from src.domain.entities import Chunk, Document, Page
+from src.domain.entities import Chunk, Document, Page, Provenance
 from src.domain.exceptions import (
     DocumentReplacementError,
     EmbeddingUnavailableError,
@@ -45,6 +45,7 @@ class FakeRepository:
         self.existing = existing or set()
         self.saved: dict[str, list[Chunk]] = {}
         self.saved_titles: dict[str, str] = {}
+        self.saved_provenance: dict[str, Provenance | None] = {}
 
     async def exists(self, sha256: str) -> bool:
         return sha256 in self.existing
@@ -55,6 +56,7 @@ class FakeRepository:
         self.existing.add(document.sha256)
         self.saved[document.file_name] = chunks
         self.saved_titles[document.file_name] = document.title
+        self.saved_provenance[document.file_name] = document.provenance
 
 
 class FakeChunker:
@@ -177,6 +179,37 @@ async def test_document_without_text_is_reported_as_failed() -> None:
 
     assert report.failed == [("escaneado.pdf", "el PDF no tiene texto")]
     assert repository.saved == {}
+
+
+async def test_manifest_title_and_provenance_are_saved_with_the_document() -> None:
+    repository = FakeRepository()
+    provenance = Provenance(norm_number="519-MDC", validity_status="vigente")
+
+    await make_use_case(tributos_loader(), repository).execute(
+        [
+            SourceFile(
+                name="Ordenanza_519.pdf",
+                content=TRIBUTOS,
+                title="Arbitrios municipales para el ejercicio 2026",
+                provenance=provenance,
+            )
+        ]
+    )
+
+    assert repository.saved_titles["Ordenanza_519.pdf"] == (
+        "Arbitrios municipales para el ejercicio 2026"
+    )
+    assert repository.saved_provenance["Ordenanza_519.pdf"] == provenance
+
+
+async def test_document_without_manifest_entry_has_no_provenance() -> None:
+    repository = FakeRepository()
+
+    await make_use_case(tributos_loader(), repository).execute(
+        [SourceFile(name="tributos.pdf", content=TRIBUTOS)]
+    )
+
+    assert repository.saved_provenance["tributos.pdf"] is None
 
 
 async def test_title_comes_from_file_name() -> None:
