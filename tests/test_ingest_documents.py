@@ -60,14 +60,18 @@ class FakeRepository:
 
 
 class FakeChunker:
-    async def split(self, pages: tuple[Page, ...]) -> list[tuple[int, str]]:
+    async def split(
+        self, pages: tuple[Page, ...], *, document_sha256: str = ""
+    ) -> list[tuple[int, str]]:
         return [
             (page.number, paragraph) for page in pages for paragraph in page.paragraphs
         ]
 
 
 class FailingChunker:
-    async def split(self, pages: tuple[Page, ...]) -> list[tuple[int, str]]:
+    async def split(
+        self, pages: tuple[Page, ...], *, document_sha256: str = ""
+    ) -> list[tuple[int, str]]:
         raise InvalidChunkingError("el modelo no devolvió grupos de párrafos válidos")
 
 

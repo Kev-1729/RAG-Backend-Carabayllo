@@ -38,7 +38,9 @@ class IngestionReport:
 
 
 class ParagraphChunker(Protocol):
-    async def split(self, pages: tuple[Page, ...]) -> list[tuple[int, str]]: ...
+    async def split(
+        self, pages: tuple[Page, ...], *, document_sha256: str = ""
+    ) -> list[tuple[int, str]]: ...
 
 
 def _embedding_input(title: str, text: str) -> str:
@@ -99,7 +101,9 @@ class IngestDocuments:
                 provenance=source.provenance,
             )
             try:
-                pieces = await self._chunker.split(document.pages)
+                pieces = await self._chunker.split(
+                    document.pages, document_sha256=sha256
+                )
             except InvalidChunkingError as error:
                 report.failed.append((source.name, str(error)))
                 continue

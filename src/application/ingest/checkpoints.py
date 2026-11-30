@@ -1,0 +1,6 @@
+from typing import Protocol
+
+
+class WindowCheckpoints(Protocol):
+    def read(self, key: str) -> str | None: ...
+    def write(self, key: str, ranges: str) -> None: ...
