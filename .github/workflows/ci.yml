@@ -89,7 +89,7 @@ jobs:
         run: |
           revision=$(docker exec "$POSTGRES_CONTAINER" psql -U postgres -d rag_ci -Atc \
             'SELECT version_num FROM alembic_version')
-          test "$revision" = 0003
+          test "$revision" = 0004
           protected_tables=$(docker exec "$POSTGRES_CONTAINER" psql -U postgres -d rag_ci -Atc \
             "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND rowsecurity")
           test "$protected_tables" = 8
