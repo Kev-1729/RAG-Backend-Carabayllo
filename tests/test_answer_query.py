@@ -59,6 +59,13 @@ def make_query(
     return AnswerQuery(llm, embedder, retriever, max_distance), llm, embedder, retriever
 
 
+async def test_truncated_generation_is_not_delivered_as_a_complete_answer() -> None:
+    use_case, llm, _, _ = make_query([chunk()])
+    llm.generate.return_value = Generation("Presenta los requisitos", truncated=True)
+    with pytest.raises(LLMUnavailableError):
+        await use_case.execute(Query("¿Qué necesito?"))
+
+
 async def test_retrieves_top_five_and_passes_only_relevant_context() -> None:
     use_case, llm, embedder, retriever = make_query(
         [chunk("Texto relevante", 0.2), chunk("Texto descartado", 0.6)]

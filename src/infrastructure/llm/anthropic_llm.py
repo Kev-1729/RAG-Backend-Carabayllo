@@ -77,4 +77,5 @@ class AnthropicLLM:
             model=response.model,
             input_tokens=response.usage.input_tokens,
             output_tokens=response.usage.output_tokens,
+            truncated=response.stop_reason not in {"end_turn", "stop_sequence"},
         )
