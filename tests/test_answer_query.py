@@ -14,6 +14,7 @@ from src.domain.entities import (
     AnswerReference,
     AnswerSource,
     Generation,
+    Provenance,
     Query,
     RetrievedChunk,
 )
@@ -303,3 +304,22 @@ async def test_model_out_of_scope_reply_has_no_sources_and_keeps_usage() -> None
         150,
         30,
     )
+
+
+async def test_sources_carry_the_provenance_of_the_retrieved_document() -> None:
+    provenance = Provenance(norm_number="519-MDC", validity_status="vigente")
+    retrieved = RetrievedChunk(
+        DOCUMENT_ID,
+        "Arbitrios",
+        "519.pdf",
+        1,
+        "Tasas",
+        0.1,
+        chunk_id=UUID(int=99),
+        provenance=provenance,
+    )
+    use_case, _, _, _ = make_query([retrieved])
+
+    answer = await use_case.execute(Query("¿Cuánto es el arbitrio?"))
+
+    assert answer.sources[0].provenance == provenance

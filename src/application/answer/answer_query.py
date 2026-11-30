@@ -150,6 +150,7 @@ class AnswerQuery:
                         document_id=chunk.document_id,
                         document=chunk.title or chunk.file_name,
                         page=chunk.page,
+                        provenance=chunk.provenance,
                     )
                 )
                 source_numbers[key] = len(sources)

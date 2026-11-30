@@ -14,6 +14,7 @@ class AnswerSource:
     document_id: UUID
     document: str
     page: int
+    provenance: "Provenance | None" = None
 
 
 @dataclass(frozen=True)
@@ -112,3 +113,4 @@ class RetrievedChunk:
     content: str
     distance: float
     chunk_id: UUID = field(kw_only=True)
+    provenance: Provenance | None = field(default=None, kw_only=True)

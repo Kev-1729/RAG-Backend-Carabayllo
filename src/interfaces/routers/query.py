@@ -21,7 +21,7 @@ from src.interfaces.dependencies.security import (
     authorize_conversation,
     enforce_request_limit,
 )
-from src.interfaces.schemas.query import QueryRequest, QueryResponse, SourceResponse
+from src.interfaces.schemas.query import QueryRequest, QueryResponse, source_response
 from src.interfaces.streaming import EventStreamResponse
 
 router = APIRouter(
@@ -135,8 +135,5 @@ def _query_response(answer: Answer, tokens: ConversationTokens) -> QueryResponse
         conversation_id=answer.conversation_id,
         message_id=answer.message_id,
         conversation_token=tokens.issue(answer.conversation_id),
-        sources=[
-            SourceResponse(document=source.document, page=source.page)
-            for source in answer.sources
-        ],
+        sources=[source_response(source) for source in answer.sources],
     )

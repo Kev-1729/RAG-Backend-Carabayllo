@@ -10,7 +10,7 @@ from src.interfaces.dependencies.security import (
     authorize_conversation,
     enforce_request_limit,
 )
-from src.interfaces.schemas.query import MessageResponse, SourceResponse
+from src.interfaces.schemas.query import MessageResponse, source_response
 
 router = APIRouter(
     prefix="/conversations",
@@ -36,9 +36,7 @@ async def get_history(
             role=m.role,
             content=m.content,
             created_at=m.created_at,
-            sources=[
-                SourceResponse(document=s.document, page=s.page) for s in m.sources
-            ],
+            sources=[source_response(s) for s in m.sources],
         )
         for m in await use_case.history(conversation_id, limit)
     ]

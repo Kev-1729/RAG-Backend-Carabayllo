@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
@@ -17,7 +17,13 @@ from src.application.answer.conversation_query import ConversationQuery
 from src.application.answer.submit_rating import SubmitRating
 from src.container import security
 from src.container.answer import AnswerServices
-from src.domain.entities import Answer, ChatMessage, Generation, RetrievedChunk
+from src.domain.entities import (
+    Answer,
+    ChatMessage,
+    Generation,
+    Provenance,
+    RetrievedChunk,
+)
 from src.domain.exceptions import (
     ConversationNotFoundError,
     ConversationUnavailableError,
@@ -213,7 +219,9 @@ def test_http_continuation_persists_and_recovers_separate_conversations(
         first = client.post("/query", json={"question": "Licencia de bodega"}).json()
         identifier = first["conversation_id"]
         client.headers.update(token_headers(identifier))
-        assert first["sources"] == [{"document": "Licencias", "page": 2}]
+        assert first["sources"] == [
+            {"document": "Licencias", "page": 2, "provenance": None}
+        ]
         second = client.post(
             "/query",
             json={"question": "¿Y cuánto cuesta?", "conversation_id": identifier},
@@ -234,7 +242,9 @@ def test_http_continuation_persists_and_recovers_separate_conversations(
         ]
         assert history.json()[0]["content"] == "Licencia de bodega"
         assert history.json()[0]["sources"] == []
-        assert history.json()[1]["sources"] == [{"document": "Licencias", "page": 2}]
+        assert history.json()[1]["sources"] == [
+            {"document": "Licencias", "page": 2, "provenance": None}
+        ]
         assert history.json()[-1]["id"] == second.json()["message_id"]
         assert len(client.get(f"/conversations/{identifier}?limit=2").json()) == 2
         other = client.post("/query", json={"question": "Otro tema"}).json()
@@ -362,3 +372,51 @@ def test_response_rejects_missing_or_null_identifiers(
         QueryResponse.model_validate(
             {"answer": "respuesta", "sources": [], **identifiers}
         )
+
+
+def test_http_response_exposes_the_provenance_of_each_source(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    use_case, _, _, retriever, _ = _rag()
+    retriever.search_similar.return_value = [
+        RetrievedChunk(
+            UUID(int=1),
+            "Licencias",
+            "licencias.pdf",
+            2,
+            "Formulario",
+            0.1,
+            chunk_id=UUID(int=99),
+            provenance=Provenance(
+                source_url="https://example.org/496.pdf",
+                issuing_entity="Municipalidad Distrital de Carabayllo",
+                norm_type="Ordenanza municipal",
+                norm_number="496-2024-MDC",
+                published_at=date(2024, 4, 2),
+                retrieved_at=date(2026, 11, 29),
+                validity_status="no_verificado",
+                treatment="copiado sin cambios",
+                original_sha256="b" * 64,
+            ),
+        )
+    ]
+    client = _client(monkeypatch, use_case)
+    with client:
+        body = client.post("/query", json={"question": "Licencia de bodega"}).json()
+
+    assert body["sources"] == [
+        {
+            "document": "Licencias",
+            "page": 2,
+            "provenance": {
+                "source_url": "https://example.org/496.pdf",
+                "issuing_entity": "Municipalidad Distrital de Carabayllo",
+                "norm_type": "Ordenanza municipal",
+                "norm_number": "496-2024-MDC",
+                "published_at": "2024-04-02",
+                "retrieved_at": "2026-11-29",
+                "validity_status": "no_verificado",
+                "treatment": "copiado sin cambios",
+            },
+        }
+    ]
