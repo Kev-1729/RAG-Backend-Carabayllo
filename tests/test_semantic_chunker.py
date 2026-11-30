@@ -11,9 +11,11 @@ class FakeLLM:
     def __init__(self, *responses: str | BaseException) -> None:
         self._responses = list(responses)
         self.calls = 0
+        self.prompts: list[str] = []
 
     async def generate(self, system: str, prompt: str) -> Generation:
         self.calls += 1
+        self.prompts.append(prompt)
         response = self._responses.pop(0)
         if isinstance(response, BaseException):
             raise response
@@ -144,3 +146,61 @@ async def test_empty_pages_do_not_call_the_llm() -> None:
 async def test_llm_outage_is_not_swallowed() -> None:
     with pytest.raises(LLMUnavailableError):
         await chunker(LLMUnavailableError()).split(pages(("A.",)))
+
+
+async def test_long_documents_are_processed_in_windows_with_local_numbering() -> None:
+    llm = FakeLLM("[[1, 2]]", "[[1, 1], [2, 2]]")
+    long_chunker = SemanticChunker(llm, max_chars=1000, window_chars=40)
+    document = pages(("aaaaaaaaaa", "bbbbbbbbbb"), ("cccccccccc", "dddddddddd"))
+
+    pieces = await long_chunker.split(document)
+
+    assert llm.calls == 2
+    assert pieces == [
+        (1, "aaaaaaaaaa\n\nbbbbbbbbbb"),
+        (2, "cccccccccc"),
+        (2, "dddddddddd"),
+    ]
+    assert "1. aaaaaaaaaa" in llm.prompts[0] and "3." not in llm.prompts[0]
+    assert "1. cccccccccc" in llm.prompts[1] and "aaaaaaaaaa" not in llm.prompts[1]
+
+
+async def test_groups_never_cross_a_window_boundary() -> None:
+    llm = FakeLLM("[[1, 1]]", "[[1, 1]]")
+    long_chunker = SemanticChunker(llm, max_chars=1000, window_chars=15)
+
+    pieces = await long_chunker.split(pages(("aaaaaaaaaa",), ("bbbbbbbbbb",)))
+
+    assert pieces == [(1, "aaaaaaaaaa"), (2, "bbbbbbbbbb")]
+
+
+async def test_a_paragraph_larger_than_the_window_gets_its_own_call() -> None:
+    llm = FakeLLM("[[1, 1]]", "[[1, 1]]", "[[1, 1]]")
+    long_chunker = SemanticChunker(llm, max_chars=1000, window_chars=5)
+
+    pieces = await long_chunker.split(pages(("uno uno uno", "dos dos dos", "tres")))
+
+    assert llm.calls == 3
+    assert [text for _, text in pieces] == ["uno uno uno", "dos dos dos", "tres"]
+
+
+async def test_one_invalid_window_fails_the_whole_document() -> None:
+    llm = FakeLLM("[[1, 1]]", "no es json", "tampoco")
+    long_chunker = SemanticChunker(llm, max_chars=1000, window_chars=15)
+
+    with pytest.raises(InvalidChunkingError):
+        await long_chunker.split(pages(("aaaaaaaaaa",), ("bbbbbbbbbb",)))
+
+
+async def test_short_documents_use_a_single_call() -> None:
+    llm = FakeLLM("[[1, 3]]")
+
+    await SemanticChunker(llm, max_chars=1000).split(pages(("a", "b", "c")))
+
+    assert llm.calls == 1
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_non_positive_window_is_rejected(value: int) -> None:
+    with pytest.raises(ValueError, match="window_chars"):
+        SemanticChunker(FakeLLM(), max_chars=1000, window_chars=value)
