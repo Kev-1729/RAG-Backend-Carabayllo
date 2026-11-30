@@ -2,7 +2,7 @@ import hashlib
 import json
 import re
 
-from src.application.ingest.checkpoints import WindowCheckpoints
+from src.application.ingest.checkpoints import ChunkingUsage, WindowCheckpoints
 from src.domain.entities import Page
 from src.domain.exceptions import InvalidChunkingError
 from src.domain.ports import LLM
@@ -44,7 +44,11 @@ class SemanticChunker:
         self._model = model
 
     async def split(
-        self, pages: tuple[Page, ...], *, document_sha256: str = ""
+        self,
+        pages: tuple[Page, ...],
+        *,
+        document_sha256: str = "",
+        usage: ChunkingUsage | None = None,
     ) -> list[tuple[int, str]]:
         numbered = [
             (page.number, paragraph) for page in pages for paragraph in page.paragraphs
@@ -55,7 +59,7 @@ class SemanticChunker:
         ranges: list[tuple[int, int]] = []
         for first, last in self._windows(numbered):
             window = numbered[first - 1 : last]
-            groups = await self._window_groups(window, document_sha256, first)
+            groups = await self._window_groups(window, document_sha256, first, usage)
             ranges.extend((start + first - 1, end + first - 1) for start, end in groups)
         pieces: list[tuple[int, str]] = []
         for start, end in ranges:
@@ -81,11 +85,15 @@ class SemanticChunker:
         return windows
 
     async def _window_groups(
-        self, window: list[tuple[int, str]], document_sha256: str, first: int
+        self,
+        window: list[tuple[int, str]],
+        document_sha256: str,
+        first: int,
+        usage: ChunkingUsage | None,
     ) -> list[tuple[int, int]]:
         prompt = _user_prompt(window)
         if self._checkpoints is None:
-            return await self._groups(len(window), prompt)
+            return await self._groups(len(window), prompt, usage)
         identity = json.dumps(
             [document_sha256, first, self._model, SYSTEM_PROMPT, prompt]
         )
@@ -95,13 +103,18 @@ class SemanticChunker:
             ranges = _ranges_from_json(cached, len(window))
             if ranges is not None:
                 return ranges
-        ranges = await self._groups(len(window), prompt)
+        ranges = await self._groups(len(window), prompt, usage)
         self._checkpoints.write(key, json.dumps(ranges))
         return ranges
 
-    async def _groups(self, count: int, prompt: str) -> list[tuple[int, int]]:
+    async def _groups(
+        self, count: int, prompt: str, usage: ChunkingUsage | None
+    ) -> list[tuple[int, int]]:
         for _ in range(2):
             raw = await self._llm.generate(system=SYSTEM_PROMPT, prompt=prompt)
+            if usage is not None:
+                usage.input_tokens += raw.input_tokens or 0
+                usage.output_tokens += raw.output_tokens or 0
             parsed = _parse_ranges(raw.text, count)
             if parsed is not None:
                 return parsed

@@ -75,6 +75,14 @@ def print_report(report: IngestionReport) -> None:
     for name, reason in report.failed:
         print(f"  ! {name}: {reason}")
 
+    if report.usage:
+        print("Tokens del troceado (entrada / salida):")
+        for name, usage in report.usage.items():
+            print(f"  {name}: {usage.input_tokens} / {usage.output_tokens}")
+        input_total = sum(usage.input_tokens for usage in report.usage.values())
+        output_total = sum(usage.output_tokens for usage in report.usage.values())
+        print(f"  Total: {input_total} / {output_total}")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(

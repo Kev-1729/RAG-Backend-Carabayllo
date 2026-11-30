@@ -1,4 +1,11 @@
+from dataclasses import dataclass
 from typing import Protocol
+
+
+@dataclass
+class ChunkingUsage:
+    input_tokens: int = 0
+    output_tokens: int = 0
 
 
 class WindowCheckpoints(Protocol):

@@ -2,6 +2,7 @@ import hashlib
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
+from src.application.ingest.checkpoints import ChunkingUsage
 from src.application.ingest.ingest_documents import IngestDocuments, SourceFile
 from src.domain.entities import Chunk, Document, Page, Provenance
 from src.domain.exceptions import (
@@ -61,7 +62,11 @@ class FakeRepository:
 
 class FakeChunker:
     async def split(
-        self, pages: tuple[Page, ...], *, document_sha256: str = ""
+        self,
+        pages: tuple[Page, ...],
+        *,
+        document_sha256: str = "",
+        usage: ChunkingUsage | None = None,
     ) -> list[tuple[int, str]]:
         return [
             (page.number, paragraph) for page in pages for paragraph in page.paragraphs
@@ -70,7 +75,11 @@ class FakeChunker:
 
 class FailingChunker:
     async def split(
-        self, pages: tuple[Page, ...], *, document_sha256: str = ""
+        self,
+        pages: tuple[Page, ...],
+        *,
+        document_sha256: str = "",
+        usage: ChunkingUsage | None = None,
     ) -> list[tuple[int, str]]:
         raise InvalidChunkingError("el modelo no devolvió grupos de párrafos válidos")
 

@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
+from src.application.ingest.checkpoints import ChunkingUsage
 from src.domain.entities import Chunk, Document, Page, Provenance
 from src.domain.exceptions import (
     DocumentReplacementError,
@@ -34,12 +35,17 @@ class IngestionReport:
     ingested: list[IngestedDocument] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
+    usage: dict[str, ChunkingUsage] = field(default_factory=dict)
     without_provenance: list[str] = field(default_factory=list)
 
 
 class ParagraphChunker(Protocol):
     async def split(
-        self, pages: tuple[Page, ...], *, document_sha256: str = ""
+        self,
+        pages: tuple[Page, ...],
+        *,
+        document_sha256: str = "",
+        usage: ChunkingUsage | None = None,
     ) -> list[tuple[int, str]]: ...
 
 
@@ -100,9 +106,10 @@ class IngestDocuments:
                 pages=pages,
                 provenance=source.provenance,
             )
+            usage = report.usage.setdefault(source.name, ChunkingUsage())
             try:
                 pieces = await self._chunker.split(
-                    document.pages, document_sha256=sha256
+                    document.pages, document_sha256=sha256, usage=usage
                 )
             except InvalidChunkingError as error:
                 report.failed.append((source.name, str(error)))
