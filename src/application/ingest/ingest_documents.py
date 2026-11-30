@@ -38,6 +38,16 @@ class ParagraphChunker(Protocol):
     async def split(self, pages: tuple[Page, ...]) -> list[tuple[int, str]]: ...
 
 
+def _embedding_input(title: str, text: str) -> str:
+    """Texto que se envía a calcular el vector de un fragmento.
+
+    Antepone el título del documento para que un fragmento como "el plazo es de
+    30 días" conserve de qué trámite o norma habla. El fragmento guardado y el que
+    recibe el modelo no cambian: solo el vector.
+    """
+    return f"{title}\n\n{text}"
+
+
 def _title_from_name(name: str) -> str:
     stem = name.rsplit(".", 1)[0] if "." in name else name
     return stem.replace("_", " ")
@@ -95,7 +105,7 @@ class IngestDocuments:
 
             try:
                 embeddings = await self._embedder.embed_documents(
-                    [text for _, text in pieces]
+                    [_embedding_input(document.title, text) for _, text in pieces]
                 )
             except EmbeddingUnavailableError:
                 report.failed.append(

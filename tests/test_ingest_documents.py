@@ -104,9 +104,37 @@ async def test_ingests_new_document_with_one_chunk_per_page() -> None:
         (1, 0, "Requisitos para pagar."),
         (2, 1, "Plazos de pago."),
     ]
-    assert chunks[0].embedding == (22.0,)
+    assert chunks[0].embedding == (float(len("tributos\n\nRequisitos para pagar.")),)
     assert repository.saved_titles["tributos.pdf"] == "tributos"
     assert loader.loaded == [TRIBUTOS]
+
+
+class RecordingEmbedder(FakeEmbedder):
+    def __init__(self) -> None:
+        self.inputs: list[list[str]] = []
+
+    async def embed_documents(self, texts: list[str]) -> list[tuple[float, ...]]:
+        self.inputs.append(list(texts))
+        return await super().embed_documents(texts)
+
+
+async def test_embedding_input_carries_the_title_but_stored_chunks_do_not() -> None:
+    repository = FakeRepository()
+    embedder = RecordingEmbedder()
+    use_case = IngestDocuments(tributos_loader(), embedder, repository, FakeChunker())
+
+    await use_case.execute(
+        [SourceFile(name="Ordenanza_519-MDC_Arbitrios.pdf", content=TRIBUTOS)]
+    )
+
+    assert embedder.inputs == [
+        [
+            "Ordenanza 519-MDC Arbitrios\n\nRequisitos para pagar.",
+            "Ordenanza 519-MDC Arbitrios\n\nPlazos de pago.",
+        ]
+    ]
+    stored = repository.saved["Ordenanza_519-MDC_Arbitrios.pdf"]
+    assert [c.content for c in stored] == ["Requisitos para pagar.", "Plazos de pago."]
 
 
 async def test_skips_document_already_ingested_before_reading_pdf() -> None:
