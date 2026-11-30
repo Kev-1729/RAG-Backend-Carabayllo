@@ -6,6 +6,7 @@ from src.application.ingest.ingest_documents import IngestDocuments, SourceFile
 from src.domain.entities import Chunk, Document, Page
 from src.domain.exceptions import (
     DocumentReplacementError,
+    EmbeddingUnavailableError,
     InvalidChunkingError,
     InvalidDocumentError,
 )
@@ -217,3 +218,31 @@ async def test_rejected_replacement_is_reported_and_next_file_is_ingested() -> N
         )
     assert report.failed == [("nueva.pdf", "ya reemplazado")]
     assert [d.name for d in report.ingested] == ["otra.pdf"]
+
+
+class UnavailableOnceEmbedder(FakeEmbedder):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def embed_documents(self, texts: list[str]) -> list[tuple[float, ...]]:
+        self.calls += 1
+        if self.calls == 1:
+            raise EmbeddingUnavailableError()
+        return await super().embed_documents(texts)
+
+
+async def test_embedding_outage_is_reported_and_next_file_is_ingested() -> None:
+    repository = FakeRepository()
+    use_case = IngestDocuments(
+        tributos_loader(), UnavailableOnceEmbedder(), repository, FakeChunker()
+    )
+
+    report = await use_case.execute(
+        [SourceFile("primera.pdf", TRIBUTOS), SourceFile("segunda.pdf", TRIBUTOS)]
+    )
+
+    assert report.failed == [
+        ("primera.pdf", "el servicio de embeddings no está disponible")
+    ]
+    assert [item.name for item in report.ingested] == ["segunda.pdf"]
+    assert set(repository.saved) == {"segunda.pdf"}
