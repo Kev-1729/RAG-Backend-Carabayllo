@@ -283,3 +283,16 @@ async def test_stream_saves_abstention_in_new_conversation_without_llm_call() ->
     repository.save_exchange.assert_awaited_once_with(None, "q", saved)
     repository.history.assert_not_awaited()
     llm.stream.assert_not_called()
+
+
+async def test_public_history_requests_sources_but_the_prompt_history_does_not() -> (
+    None
+):
+    repository = AsyncMock(spec=ConversationRepository)
+    repository.history.return_value = ()
+    use_case = ConversationQuery(AsyncMock(spec=Answerer), repository)
+    identifier = UUID(int=7)
+
+    await use_case.history(identifier, 20)
+
+    repository.history.assert_awaited_once_with(identifier, 20, with_sources=True)

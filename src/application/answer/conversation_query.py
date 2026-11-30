@@ -73,4 +73,4 @@ class ConversationQuery:
     async def history(
         self, conversation_id: UUID, limit: int
     ) -> tuple[ChatMessage, ...]:
-        return await self._repository.history(conversation_id, limit)
+        return await self._repository.history(conversation_id, limit, with_sources=True)
