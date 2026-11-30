@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 
@@ -66,11 +66,27 @@ class Page:
 
 
 @dataclass(frozen=True)
+class Provenance:
+    """Origen verificable de un documento; todo campo desconocido queda en None."""
+
+    source_url: str | None = None
+    issuing_entity: str | None = None
+    norm_type: str | None = None
+    norm_number: str | None = None
+    published_at: date | None = None
+    retrieved_at: date | None = None
+    validity_status: str | None = None
+    treatment: str | None = None
+    original_sha256: str | None = None
+
+
+@dataclass(frozen=True)
 class Document:
     title: str
     file_name: str
     sha256: str
     pages: tuple[Page, ...]
+    provenance: Provenance | None = None
 
     @property
     def page_count(self) -> int:

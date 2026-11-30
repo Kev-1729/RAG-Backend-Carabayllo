@@ -1,3 +1,4 @@
+from datetime import date
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
@@ -5,7 +6,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
-from src.domain.entities import Chunk, Document, Page
+from src.domain.entities import Chunk, Document, Page, Provenance
 from src.domain.exceptions import DocumentReplacementError
 from src.infrastructure.db.document_repository import SqlAlchemyDocumentRepository
 from src.infrastructure.db.models import DocumentModel
@@ -75,3 +76,36 @@ async def test_normal_ingestion_does_not_lock_an_existing_document() -> None:
     repo, session = repository()
     await repo.save(DOCUMENT, CHUNKS)
     session.scalar.assert_not_awaited()
+
+
+async def test_provenance_is_stored_with_the_document() -> None:
+    repo, session = repository()
+    provenance = Provenance(
+        source_url="https://example.org/norma.pdf",
+        issuing_entity="Municipalidad Distrital de Carabayllo",
+        norm_type="Ordenanza municipal",
+        norm_number="530-2026-MDC",
+        published_at=date(2026, 4, 17),
+        retrieved_at=date(2026, 11, 29),
+        validity_status="vigente",
+        treatment="OCR",
+        original_sha256="b" * 64,
+    )
+    document = Document(
+        "Nueva", "nueva.pdf", "a" * 64, (Page(1, ("Texto",)),), provenance
+    )
+    await repo.save(document, CHUNKS)
+    stored = session.add.call_args_list[0].args[0]
+    assert stored.source_url == "https://example.org/norma.pdf"
+    assert stored.norm_number == "530-2026-MDC"
+    assert stored.published_at == date(2026, 4, 17)
+    assert stored.validity_status == "vigente"
+    assert stored.original_sha256 == "b" * 64
+
+
+async def test_document_without_provenance_leaves_the_columns_empty() -> None:
+    repo, session = repository()
+    await repo.save(DOCUMENT, CHUNKS)
+    stored = session.add.call_args_list[0].args[0]
+    assert stored.source_url is None
+    assert stored.validity_status is None
