@@ -192,3 +192,32 @@ async def test_service_errors_propagate_without_becoming_abstention(stage: str) 
         retriever.search_similar.assert_not_awaited()
     if stage != "llm":
         llm.generate.assert_not_awaited()
+
+
+@pytest.mark.parametrize("text", ["Hola", "Gracias", "¿Qué puedes hacer?", "?"])
+async def test_messages_without_a_question_skip_search_and_model(text: str) -> None:
+    use_case, llm, embedder, retriever = make_query([chunk()])
+
+    answer = await use_case.execute(Query(text))
+
+    assert answer.text
+    assert answer.sources == ()
+    assert answer.references == ()
+    assert (answer.input_tokens, answer.output_tokens) == (0, 0)
+    embedder.embed_query.assert_not_awaited()
+    retriever.search_similar.assert_not_awaited()
+    llm.generate.assert_not_awaited()
+
+
+async def test_streamed_messages_without_a_question_skip_search_and_model() -> None:
+    use_case, llm, embedder, retriever = make_query([chunk()])
+
+    events = [event async for event in use_case.stream(Query("Buenos días"))]
+
+    assert isinstance(events[0], str)
+    assert events[1] == Answer(text=events[0], input_tokens=0, output_tokens=0)
+    assert len(events) == 2
+    embedder.embed_query.assert_not_awaited()
+    llm.stream.assert_not_called()
+    llm.generate.assert_not_awaited()
+    retriever.search_similar.assert_not_awaited()

@@ -81,7 +81,9 @@ async def test_unknown_conversation_does_not_call_providers() -> None:
     repository = AsyncMock(spec=ConversationRepository)
     repository.history.side_effect = ConversationNotFoundError()
     with pytest.raises(ConversationNotFoundError):
-        await ConversationQuery(answerer, repository).execute(Query("q", UUID(int=1)))
+        await ConversationQuery(answerer, repository).execute(
+            Query("Requisitos de licencia", UUID(int=1))
+        )
     answerer.execute.assert_not_awaited()
     repository.save_exchange.assert_not_awaited()
 
@@ -91,7 +93,9 @@ async def test_failed_answer_does_not_save_partial_turn() -> None:
     answerer.execute.side_effect = LLMUnavailableError()
     repository = AsyncMock(spec=ConversationRepository)
     with pytest.raises(LLMUnavailableError):
-        await ConversationQuery(answerer, repository).execute(Query("q"))
+        await ConversationQuery(answerer, repository).execute(
+            Query("Requisitos de licencia")
+        )
     repository.save_exchange.assert_not_awaited()
 
 
@@ -132,7 +136,9 @@ async def test_empty_generation_is_not_persisted() -> None:
     answerer = AnswerQuery(llm, AsyncMock(spec=Embedder), retriever, 0.5)
     repository = AsyncMock(spec=ConversationRepository)
     with pytest.raises(LLMUnavailableError):
-        await ConversationQuery(answerer, repository).execute(Query("q"))
+        await ConversationQuery(answerer, repository).execute(
+            Query("Requisitos de licencia")
+        )
     repository.save_exchange.assert_not_awaited()
 
 
@@ -202,7 +208,9 @@ async def test_invalid_stream_never_saves_turn(
             yield event
 
     answerer.stream.return_value = events()
-    stream = ConversationQuery(answerer, repository).stream(Query("q"))
+    stream = ConversationQuery(answerer, repository).stream(
+        Query("Requisitos de licencia")
+    )
     assert await anext(stream) == "texto"
     with pytest.raises(LLMUnavailableError):
         await anext(stream)
@@ -226,7 +234,9 @@ async def test_interrupted_stream_closes_generation_without_saving(
             closed.set()
 
     answerer.stream.return_value = events()
-    stream = ConversationQuery(answerer, repository).stream(Query("q"))
+    stream = ConversationQuery(answerer, repository).stream(
+        Query("Requisitos de licencia")
+    )
     assert await anext(stream) == "parcial"
     if cancel:
         task = asyncio.create_task(anext(stream))
@@ -250,7 +260,9 @@ async def test_stream_save_failure_propagates_without_emitting_final_answer() ->
         yield Answer("respuesta")
 
     answerer.stream.return_value = events()
-    stream = ConversationQuery(answerer, repository).stream(Query("q"))
+    stream = ConversationQuery(answerer, repository).stream(
+        Query("Requisitos de licencia")
+    )
     assert await anext(stream) == "respuesta"
     with pytest.raises(ConversationUnavailableError):
         await anext(stream)
@@ -268,7 +280,9 @@ async def test_stream_saves_abstention_in_new_conversation_without_llm_call() ->
     repository.save_exchange.return_value = (conversation_id, message_id)
     events = [
         event
-        async for event in ConversationQuery(answerer, repository).stream(Query("q"))
+        async for event in ConversationQuery(answerer, repository).stream(
+            Query("Requisitos de licencia")
+        )
     ]
     final = events[-1]
     assert isinstance(final, Answer)
@@ -280,7 +294,9 @@ async def test_stream_saves_abstention_in_new_conversation_without_llm_call() ->
         ABSTENTION_MESSAGE,
         replace(saved, conversation_id=conversation_id, message_id=message_id),
     ]
-    repository.save_exchange.assert_awaited_once_with(None, "q", saved)
+    repository.save_exchange.assert_awaited_once_with(
+        None, "Requisitos de licencia", saved
+    )
     repository.history.assert_not_awaited()
     llm.stream.assert_not_called()
 

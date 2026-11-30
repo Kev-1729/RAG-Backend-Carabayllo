@@ -3,6 +3,7 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from uuid import UUID
 
+from src.application.answer.question_gate import GATE_MESSAGES, classify_question
 from src.domain.entities import (
     Answer,
     AnswerReference,
@@ -56,6 +57,9 @@ class AnswerQuery:
     async def execute(
         self, query: Query, history: tuple[ChatMessage, ...] = ()
     ) -> Answer:
+        kind = classify_question(query.text)
+        if kind is not None:
+            return Answer(text=GATE_MESSAGES[kind], input_tokens=0, output_tokens=0)
         prompt, relevant, sources = await self._prepare(query, history)
         if not relevant:
             return Answer(text=ABSTENTION_MESSAGE, input_tokens=0, output_tokens=0)
@@ -70,6 +74,12 @@ class AnswerQuery:
         El resultado final es autoritativo para fuentes y abstención. Ante error
         o cancelación no se emite Answer. Cerrar con aclose si se deja de consumir.
         """
+        kind = classify_question(query.text)
+        if kind is not None:
+            message = GATE_MESSAGES[kind]
+            yield message
+            yield Answer(text=message, input_tokens=0, output_tokens=0)
+            return
         prompt, relevant, sources = await self._prepare(query, history)
         if not relevant:
             yield ABSTENTION_MESSAGE
