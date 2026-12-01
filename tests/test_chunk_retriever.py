@@ -59,6 +59,11 @@ async def test_search_compiles_cosine_order_active_filter_and_limit(
 
     assert "JOIN documents ON chunks.document_id = documents.id" in sql
     assert "WHERE documents.superseded_by_id IS NULL" in sql
+    assert (
+        "documents.validity_status IS NULL OR documents.validity_status != "
+        "%(validity_status_1)s"
+    ) in sql
+    assert compiled.params["validity_status_1"] == "derogada"
     assert "ORDER BY chunks.embedding <=> %(embedding_1)s" in sql
     assert "LIMIT %(param_1)s" in sql
     assert compiled.params["embedding_1"] == list(EMBEDDING)
