@@ -656,3 +656,25 @@ y los pendientes de despliegue están en [Operación del backend](docs/operation
 
 - **Kevin Tupac-Agüero** · Universidad Nacional Mayor de San Marcos · [@Kev-1729](https://github.com/Kev-1729)
 - **Jhair Collado** · Universidad Nacional Mayor de San Marcos
+
+
+### Catálogo de documentos
+
+`GET /documents?offset=0&limit=25&q=arbitrios` devuelve `items` y
+`next_offset` (nulo en la última página). La búsqueda opcional `q` admite hasta 200
+caracteres y consulta el título, la entidad, el tipo y el número de norma. El límite
+admite de 1 a 100 resultados. Cada ítem incluye `title` y `provenance`, con los
+campos públicos de las citas, fechas ISO y datos desconocidos nulos. La lista incluye
+versiones activas con vigencia registrada, pendiente o sin datos. Excluye versiones
+reemplazadas y normas etiquetadas como desplazadas o derogadas. Aplica el límite
+general de solicitudes y requiere el esquema de la migración 0004.
+
+### Reanudar el troceado semántico
+
+La opción `--checkpoint-dir DIRECTORIO` activa los puntos de control locales. Al
+repetir el comando con la misma carpeta, se reutilizan los rangos válidos de cada
+ventana ya guardada. La identidad depende del SHA-256 del PDF, la posición de la
+ventana, el modelo y los prompts. La CLI informa los tokens de entrada y salida
+por documento y en total para las respuestas recibidas del modelo durante esa
+ejecución. Los aciertos de caché suman cero, y los reintentos con respuesta del
+modelo se contabilizan.

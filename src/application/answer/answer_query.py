@@ -28,9 +28,8 @@ OUT_OF_SCOPE_MESSAGE = (
     "privadas."
 )
 ABSTENTION_MESSAGES = frozenset({ABSTENTION_MESSAGE, OUT_OF_SCOPE_MESSAGE})
-# Distancia mínima a partir de la cual, sin fragmentos relevantes, la pregunta se
-# considera ajena a los trámites (en la evaluación de referencia las preguntas
-# ajenas quedaron a 0,71 o más y las de trámites sin respuesta en el corpus, a 0,60 o menos).
+# Valor predeterminado de distancia coseno para clasificar como fuera de
+# alcance una consulta sin fragmentos relevantes. El contenedor puede configurarlo.
 OUT_OF_SCOPE_DISTANCE = 0.65
 RETRIEVAL_LIMIT = 5
 
