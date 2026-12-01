@@ -10,6 +10,7 @@ from src.domain.exceptions import (
     EmbeddingUnavailableError,
     InvalidChunkingError,
     InvalidDocumentError,
+    LLMUnavailableError,
 )
 from src.domain.ports import DocumentRepository, Embedder, PdfLoader
 
@@ -113,6 +114,11 @@ class IngestDocuments:
                 )
             except InvalidChunkingError as error:
                 report.failed.append((source.name, str(error)))
+                continue
+            except LLMUnavailableError:
+                report.failed.append(
+                    (source.name, "el proveedor de troceado no está disponible")
+                )
                 continue
             if not pieces:
                 report.failed.append((document.file_name, "el PDF no tiene texto"))

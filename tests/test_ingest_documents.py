@@ -10,6 +10,7 @@ from src.domain.exceptions import (
     EmbeddingUnavailableError,
     InvalidChunkingError,
     InvalidDocumentError,
+    LLMUnavailableError,
 )
 
 DAMAGED = b"damaged"
@@ -320,3 +321,27 @@ async def test_embedding_outage_is_reported_and_next_file_is_ingested() -> None:
     ]
     assert [item.name for item in report.ingested] == ["segunda.pdf"]
     assert set(repository.saved) == {"segunda.pdf"}
+
+
+async def test_unavailable_chunking_provider_preserves_partial_usage() -> None:
+    from src.application.ingest.semantic_chunker import SemanticChunker
+    from src.domain.entities import Generation
+
+    provider = AsyncMock()
+    provider.generate.side_effect = [
+        Generation("[[1,1]]", input_tokens=28, output_tokens=12),
+        LLMUnavailableError(),
+    ]
+    repository = FakeRepository()
+    use_case = IngestDocuments(
+        tributos_loader(),
+        FakeEmbedder(),
+        repository,
+        SemanticChunker(provider, 1000, window_chars=40),
+    )
+    report = await use_case.execute([SourceFile(name="tributos.pdf", content=TRIBUTOS)])
+    assert report.usage["tributos.pdf"] == ChunkingUsage(28, 12)
+    assert report.failed == [
+        ("tributos.pdf", "el proveedor de troceado no está disponible")
+    ]
+    assert repository.saved == {}
