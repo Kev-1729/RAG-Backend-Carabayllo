@@ -171,6 +171,7 @@ async def test_exchange_is_saved_in_one_transaction_with_ordered_roles(
             input_tokens=120,
             output_tokens=30,
             latency_ms=350,
+            outcome="no_information",
         ),
     )
     if existing:
@@ -195,6 +196,7 @@ async def test_exchange_is_saved_in_one_transaction_with_ordered_roles(
         messages[0].output_tokens,
         messages[0].latency_ms,
     ) == (None, None, None, None)
+    assert (messages[0].outcome, messages[1].outcome) == (None, "no_information")
     session.begin.return_value.__aexit__.assert_awaited_once()
 
 
