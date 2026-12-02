@@ -1,4 +1,6 @@
 import json
+import re
+import unicodedata
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from uuid import UUID
@@ -33,6 +35,21 @@ ABSTENTION_MESSAGES = frozenset({ABSTENTION_MESSAGE, OUT_OF_SCOPE_MESSAGE})
 ABSTENTION_OUTCOMES: dict[str, AnswerOutcome] = {
     ABSTENTION_MESSAGE: "no_information",
     OUT_OF_SCOPE_MESSAGE: "out_of_scope",
+}
+_CITATION = re.compile(r"\[\s*\d+(?:\s*[,;-]\s*\d+)*\s*\]")
+
+
+def _comparable(text: str) -> str:
+    """Forma de comparación: sin citas, tildes, mayúsculas ni puntuación final."""
+    without_citations = _CITATION.sub(" ", text)
+    decomposed = unicodedata.normalize("NFKD", without_citations.casefold())
+    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(plain.split()).rstrip(" .,;:!?¡¿…").strip()
+
+
+# Texto comparable de cada abstención → mensaje canónico.
+_ABSTENTIONS_BY_FORM = {
+    _comparable(message): message for message in ABSTENTION_MESSAGES
 }
 # Valor predeterminado de distancia coseno para clasificar como fuera de
 # alcance una consulta sin fragmentos relevantes. El contenedor puede configurarlo.
@@ -239,10 +256,12 @@ class AnswerQuery:
         text = generation.text
         if not text.strip():
             raise LLMUnavailableError()
-        stripped = text.strip()
-        abstained = stripped in ABSTENTION_MESSAGES
+        # Coincidencia completa tras normalizar: una respuesta real que solo cite
+        # la frase no es una abstención.
+        canonical = _ABSTENTIONS_BY_FORM.get(_comparable(text))
+        abstained = canonical is not None
         return Answer(
-            text=stripped if abstained else text,
+            text=canonical if canonical is not None else text,
             sources=() if abstained else tuple(sources),
             references=()
             if abstained
@@ -253,5 +272,7 @@ class AnswerQuery:
             model=generation.model,
             input_tokens=generation.input_tokens,
             output_tokens=generation.output_tokens,
-            outcome=ABSTENTION_OUTCOMES[stripped] if abstained else "answered",
+            outcome=ABSTENTION_OUTCOMES[canonical]
+            if canonical is not None
+            else "answered",
         )

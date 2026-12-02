@@ -5,11 +5,6 @@ from datetime import datetime, timedelta, timezone
 from typing import cast
 
 from sqlalchemy import ScalarSelect, func, select
-from sqlalchemy.exc import (
-    InterfaceError,
-    OperationalError,
-    TimeoutError as SqlAlchemyTimeoutError,
-)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
@@ -22,15 +17,9 @@ from src.domain.entities import (
     UnansweredQuestion,
 )
 from src.domain.exceptions import QualityUnavailableError
+from src.infrastructure.db.errors import DATABASE_UNAVAILABLE
 from src.infrastructure.db.models import MessageModel, RatingModel
 
-_UNAVAILABLE = (
-    OperationalError,
-    InterfaceError,
-    SqlAlchemyTimeoutError,
-    OSError,
-    TimeoutError,
-)
 LOW_RATING = 2
 WORST_LIMIT = 10
 UNANSWERED_LIMIT = 20
@@ -165,7 +154,7 @@ class SqlAlchemyQualityReport:
                         .limit(UNANSWERED_SCAN_LIMIT)
                     )
                 ).all()
-        except _UNAVAILABLE as error:
+        except DATABASE_UNAVAILABLE as error:
             raise QualityUnavailableError() from error
 
         stars = {int(value): int(count) for value, count in star_rows}

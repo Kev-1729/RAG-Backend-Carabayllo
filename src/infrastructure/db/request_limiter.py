@@ -2,14 +2,10 @@ from time import time
 
 from sqlalchemy import and_, case, delete, or_
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import (
-    InterfaceError,
-    OperationalError,
-    TimeoutError as SqlAlchemyTimeoutError,
-)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.exceptions import RequestLimitUnavailableError
+from src.infrastructure.db.errors import DATABASE_UNAVAILABLE
 from src.infrastructure.db.models import RequestLimitModel
 
 
@@ -47,11 +43,5 @@ class SqlAlchemyRequestLimiter:
                 )
                 count = await session.scalar(statement)
                 return count is not None
-        except (
-            InterfaceError,
-            OperationalError,
-            SqlAlchemyTimeoutError,
-            OSError,
-            TimeoutError,
-        ) as error:
+        except DATABASE_UNAVAILABLE as error:
             raise RequestLimitUnavailableError() from error

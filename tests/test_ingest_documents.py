@@ -2,11 +2,15 @@ import hashlib
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 
+import pytest
+
 from src.application.ingest.checkpoints import ChunkingUsage
 from src.application.ingest.ingest_documents import IngestDocuments, SourceFile
 from src.domain.entities import Chunk, Document, Page, Provenance
 from src.domain.exceptions import (
     DocumentReplacementError,
+    DocumentStoreUnavailableError,
+    DuplicateDocumentError,
     EmbeddingUnavailableError,
     InvalidChunkingError,
     InvalidDocumentError,
@@ -48,9 +52,13 @@ class FakeRepository:
         self.saved: dict[str, list[Chunk]] = {}
         self.saved_titles: dict[str, str] = {}
         self.saved_provenance: dict[str, Provenance | None] = {}
+        self.not_replaceable: set[UUID] = set()
 
     async def exists(self, sha256: str) -> bool:
         return sha256 in self.existing
+
+    async def can_supersede(self, document_id: UUID) -> bool:
+        return document_id not in self.not_replaceable
 
     async def save(
         self, document: Document, chunks: list[Chunk], *, supersedes: UUID | None = None
@@ -345,3 +353,92 @@ async def test_unavailable_chunking_provider_preserves_partial_usage() -> None:
         ("tributos.pdf", "el proveedor de troceado no está disponible")
     ]
     assert repository.saved == {}
+
+
+class CountingChunker(FakeChunker):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def split(
+        self,
+        pages: tuple[Page, ...],
+        *,
+        document_sha256: str = "",
+        usage: ChunkingUsage | None = None,
+    ) -> list[tuple[int, str]]:
+        self.calls += 1
+        return await super().split(pages, document_sha256=document_sha256, usage=usage)
+
+
+async def test_invalid_replacement_target_fails_before_chunking() -> None:
+    repository = FakeRepository()
+    repository.not_replaceable.add(UUID(int=1))
+    loader = tributos_loader()
+    chunker = CountingChunker()
+    report = await IngestDocuments(loader, FakeEmbedder(), repository, chunker).execute(
+        [SourceFile("nueva.pdf", TRIBUTOS, supersedes=UUID(int=1))]
+    )
+    assert report.failed == [
+        (
+            "nueva.pdf",
+            f"el documento a reemplazar ({UUID(int=1)}) no existe o ya fue reemplazado",
+        )
+    ]
+    assert loader.loaded == []
+    assert chunker.calls == 0
+    assert repository.saved == {}
+
+
+async def test_duplicate_saved_by_another_process_is_skipped() -> None:
+    repository = FakeRepository()
+    with patch.object(
+        repository,
+        "save",
+        new_callable=AsyncMock,
+        side_effect=[DuplicateDocumentError(), None],
+    ):
+        report = await make_use_case(tributos_loader(), repository).execute(
+            [SourceFile("primera.pdf", TRIBUTOS), SourceFile("segunda.pdf", TRIBUTOS)]
+        )
+    assert report.skipped == ["primera.pdf"]
+    assert report.failed == []
+    assert [d.name for d in report.ingested] == ["segunda.pdf"]
+
+
+@pytest.mark.parametrize("stage", ["exists", "save"])
+async def test_unavailable_database_is_reported_per_document(stage: str) -> None:
+    repository = FakeRepository()
+    with patch.object(
+        repository,
+        stage,
+        new_callable=AsyncMock,
+        side_effect=[
+            DocumentStoreUnavailableError(),
+            False if stage == "exists" else None,
+        ],
+    ):
+        report = await make_use_case(tributos_loader(), repository).execute(
+            [SourceFile("primera.pdf", TRIBUTOS), SourceFile("segunda.pdf", TRIBUTOS)]
+        )
+    assert report.failed == [("primera.pdf", "la base de datos no está disponible")]
+    assert [d.name for d in report.ingested] == ["segunda.pdf"]
+
+
+async def test_unexpected_error_is_reported_logged_and_next_file_is_ingested(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repository = FakeRepository()
+    with patch.object(
+        repository,
+        "save",
+        new_callable=AsyncMock,
+        side_effect=[RuntimeError("detalle interno"), None],
+    ):
+        report = await make_use_case(tributos_loader(), repository).execute(
+            [SourceFile("primera.pdf", TRIBUTOS), SourceFile("segunda.pdf", TRIBUTOS)]
+        )
+    assert report.failed == [("primera.pdf", "error inesperado (RuntimeError)")]
+    assert [d.name for d in report.ingested] == ["segunda.pdf"]
+    assert "primera.pdf" in report.usage
+    assert "Error inesperado al ingerir primera.pdf" in caplog.text
+    assert caplog.records[0].exc_info is not None

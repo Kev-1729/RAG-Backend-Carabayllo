@@ -191,6 +191,50 @@ def test_blank_question_never_calls_providers_or_storage(
     repository.history.assert_not_awaited()
 
 
+@pytest.mark.parametrize("path", ["/query", "/query/stream"])
+@pytest.mark.parametrize(
+    "escaped",
+    [
+        r"licencia\u0000",
+        r"licencia\u0007 de obra",
+        r"licencia\u007f",
+        r"licencia\u0085 de obra",
+        r"licencia \ud800",
+        r"licencia \udfff de obra",
+    ],
+)
+def test_unstorable_characters_never_reach_providers(
+    monkeypatch: MonkeyPatch, path: str, escaped: str
+) -> None:
+    use_case, llm, embedder, retriever, repository = _rag()
+    with _client(monkeypatch, use_case) as client:
+        response = client.post(
+            path,
+            content=f'{{"question": "{escaped}"}}'.encode(),
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "question"]
+    llm.generate.assert_not_awaited()
+    llm.stream.assert_not_called()
+    embedder.embed_query.assert_not_awaited()
+    retriever.search_similar.assert_not_awaited()
+    repository.history.assert_not_awaited()
+    repository.save_exchange.assert_not_awaited()
+
+
+def test_line_breaks_and_tabs_are_accepted_in_questions(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    use_case, _, embedder, _, _ = _rag()
+    with _client(monkeypatch, use_case) as client:
+        response = client.post(
+            "/query", json={"question": "¿Requisitos?\n\tLicencia\r\nde obra"}
+        )
+    assert response.status_code == 200
+    embedder.embed_query.assert_awaited_once()
+
+
 def test_question_is_trimmed_and_persisted(monkeypatch: MonkeyPatch) -> None:
     use_case, _, embedder, _, repository = _rag()
     with _client(monkeypatch, use_case) as client:
@@ -296,6 +340,28 @@ def test_provider_errors_return_503_without_persisting_turn(
     assert response.status_code == 503
     assert "private detail" not in response.text
     repository.save_exchange.assert_not_awaited()
+
+
+def test_unavailable_provider_is_logged_with_its_cause_but_not_the_question(
+    monkeypatch: MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    use_case, _, embedder, _, _ = _rag()
+    try:
+        raise EmbeddingUnavailableError() from PermissionError("private detail")
+    except EmbeddingUnavailableError as error:
+        embedder.embed_query.side_effect = error
+    with _client(monkeypatch, use_case) as client, caplog.at_level("WARNING"):
+        response = client.post("/query", json={"question": "Pregunta privada"})
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "El asistente no está disponible. Intenta en unos minutos."
+    }
+    assert (
+        "EmbeddingUnavailableError en POST /query (causa: PermissionError)"
+        in caplog.text
+    )
+    assert "private detail" not in caplog.text
+    assert "Pregunta privada" not in caplog.text
 
 
 def test_unknown_conversation_is_404_before_rag(monkeypatch: MonkeyPatch) -> None:

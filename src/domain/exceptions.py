@@ -62,5 +62,13 @@ class DocumentReplacementError(Exception):
     """El documento solicitado no permite este reemplazo."""
 
 
+class DuplicateDocumentError(Exception):
+    """Otro proceso guardó antes un documento con el mismo contenido (SHA-256)."""
+
+
+class DocumentStoreUnavailableError(Exception):
+    """El almacenamiento de documentos no está disponible (conexión o timeout)."""
+
+
 class InvalidManifestError(Exception):
     """El manifiesto de procedencia no se puede interpretar."""

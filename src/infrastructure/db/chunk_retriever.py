@@ -1,13 +1,9 @@
 from sqlalchemy import or_, select
-from sqlalchemy.exc import (
-    InterfaceError,
-    OperationalError,
-    TimeoutError as SqlAlchemyTimeoutError,
-)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.entities import RetrievedChunk
 from src.domain.exceptions import RetrievalUnavailableError
+from src.infrastructure.db.errors import DATABASE_UNAVAILABLE
 from src.infrastructure.db.models import ChunkModel, DocumentModel
 from src.infrastructure.db.provenance import PROVENANCE_COLUMNS, provenance_from_row
 
@@ -62,11 +58,5 @@ class SqlAlchemyChunkRetriever:
                     )
                     for row in result
                 ]
-        except (
-            OperationalError,
-            InterfaceError,
-            SqlAlchemyTimeoutError,
-            OSError,
-            TimeoutError,
-        ) as error:
+        except DATABASE_UNAVAILABLE as error:
             raise RetrievalUnavailableError() from error

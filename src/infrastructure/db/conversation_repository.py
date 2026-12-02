@@ -2,11 +2,6 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
-from sqlalchemy.exc import (
-    InterfaceError,
-    OperationalError,
-    TimeoutError as SqlAlchemyTimeoutError,
-)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.entities import Answer, AnswerSource, ChatMessage
@@ -14,6 +9,7 @@ from src.domain.exceptions import (
     ConversationNotFoundError,
     ConversationUnavailableError,
 )
+from src.infrastructure.db.errors import DATABASE_UNAVAILABLE
 from src.infrastructure.db.models import (
     ChunkModel,
     ConversationModel,
@@ -22,14 +18,6 @@ from src.infrastructure.db.models import (
     MessageReferenceModel,
 )
 from src.infrastructure.db.provenance import PROVENANCE_COLUMNS, provenance_from_row
-
-_UNAVAILABLE = (
-    OperationalError,
-    InterfaceError,
-    SqlAlchemyTimeoutError,
-    OSError,
-    TimeoutError,
-)
 
 
 class SqlAlchemyConversationRepository:
@@ -69,7 +57,7 @@ class SqlAlchemyConversationRepository:
                     )
                     for m in ordered
                 )
-        except _UNAVAILABLE as error:
+        except DATABASE_UNAVAILABLE as error:
             raise ConversationUnavailableError() from error
 
     @staticmethod
@@ -163,5 +151,5 @@ class SqlAlchemyConversationRepository:
                         for reference in answer.references
                     )
             return conversation_id, answer_id
-        except _UNAVAILABLE as error:
+        except DATABASE_UNAVAILABLE as error:
             raise ConversationUnavailableError() from error

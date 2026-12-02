@@ -165,8 +165,8 @@ Copia `.env.example` a `.env` y completa los valores. **Nunca subas `.env` al re
 | `API_ACCESS_SECRET` | Sí | Secreto aleatorio de al menos 32 caracteres para firmar los tokens de conversación |
 | `API_REQUESTS_PER_MINUTE` | No | Solicitudes por IP y minuto. Por defecto 60 |
 | `API_QUERIES_PER_MINUTE` | No | Consultas JSON y SSE combinadas por IP y minuto. Por defecto 10 |
-| `API_MAX_BODY_BYTES` | No | Tamaño máximo del cuerpo POST. Por defecto 16384 bytes |
-| `API_BODY_TIMEOUT_SECONDS` | No | Tiempo para recibir el cuerpo POST. Por defecto 10 segundos |
+| `API_MAX_BODY_BYTES` | No | Tamaño máximo del cuerpo en POST, PUT y PATCH. Por defecto 16384 bytes |
+| `API_BODY_TIMEOUT_SECONDS` | No | Tiempo para recibir el cuerpo en POST, PUT y PATCH. Por defecto 10 segundos |
 | `LLM_MODEL` | Sí | Modelo a usar, p. ej. `claude-sonnet-5-5` |
 | `LLM_MAX_OUTPUT_TOKENS` | No | Tope de tokens de salida por respuesta de Claude, entre 256 y 16000. Por defecto `4096`. Si una respuesta lo alcanza se trata como fallo del servicio, así que conviene un valor holgado; la ingesta con corte semántico usa su propio tope |
 | `DATABASE_URL` | Sí | Conexión a PostgreSQL. En Supabase: **Connect → Direct → Session pooler**, cambiando `postgresql://` por `postgresql+asyncpg://` y agregando `?ssl=require` |
@@ -314,7 +314,7 @@ Las fuentes describen el contexto enviado al modelo y se deduplican por identifi
 
 `provenance` indica el origen verificable del documento (URL oficial, entidad emisora, tipo y número de norma, fechas de publicación y de consulta, estado de vigencia y tratamiento aplicado al archivo). Es `null` si el documento se ingirió sin manifiesto, y cada campo desconocido es `null`. `validity_status` toma uno de estos valores: `vigente`, `no_verificado`, `desplazada` o `derogada`. El mismo campo aparece en el evento final del streaming y en el historial de una conversación.
 
-Sin fragmentos relevantes, se devuelve una respuesta fija en español con `sources: []`, sin llamar a Claude. Si el modelo considera insuficiente el contexto, se le indica devolver la misma abstención. Las preguntas vacías devuelven 422; la indisponibilidad de Voyage, de la búsqueda o de Claude devuelve 503 sin detalles internos.
+Sin fragmentos relevantes, se devuelve una respuesta fija en español con `sources: []`, sin llamar a Claude. Si el modelo considera insuficiente el contexto, se le indica devolver la misma abstención. Su texto se reconoce como abstención si, sin citas `[n]`, puntuación final, mayúsculas, tildes ni espacios repetidos, coincide completo con uno de los mensajes fijos; entonces se devuelve el mensaje exacto, sin fuentes. Una respuesta que solo incluye la frase junto a otro contenido no se considera abstención. Las preguntas vacías o con caracteres de control (salvo salto de línea y tabulación) o surrogates sueltos devuelven 422 antes de llamar a Voyage o Claude; la indisponibilidad de Voyage, de la búsqueda o de Claude devuelve 503 sin detalles internos.
 
 El [lifespan de FastAPI](https://fastapi.tiangolo.com/advanced/events/) obtiene el caso de uso desde `container`, crea el engine y los adaptadores una vez por instancia de aplicación y cierra el engine y el cliente LLM al apagarla. Cada búsqueda usa su propia sesión de base de datos.
 
@@ -463,9 +463,11 @@ El UUID se obtiene de `documents.id` en la base de desarrollo. No se deducen
 reemplazos por nombre ni título. La versión nueva y sus chunks se guardan junto
 con `superseded_by_id` de la anterior en una sola transacción, bloqueando la fila
 anterior para impedir reemplazos simultáneos. Una versión inexistente, ya
-reemplazada o un contenido que ya existe se reportan como fallo. Si la extracción,
+reemplazada o un contenido que ya existe se reportan como fallo. La versión indicada
+se comprueba antes de leer el PDF y de llamar a Claude y Voyage, y otra vez con
+bloqueo al guardar. Si la extracción,
 el chunking, los embeddings o el guardado fallan, la versión anterior sigue vigente.
-Los errores de proveedores interrumpen la ejecución como en la ingesta habitual.
+Los errores de proveedores se reportan como fallo, como en la ingesta habitual.
 
 Se conservan todos los documentos, chunks y referencias históricos. Las búsquedas
 nuevas excluyen las versiones reemplazadas; el historial existente no se reescribe.
@@ -511,7 +513,8 @@ X-Conversation-Token: <token>
 `missing_source`; `comment` es opcional, de hasta 500 caracteres, y se guarda sin
 espacios en los extremos (vacío se guarda como nulo). Devuelve **200** con
 `message_id`, `reason` y `comment`. Sin calificación previa responde **404**; un
-motivo desconocido o un comentario largo, **422**. Un nuevo envío reemplaza el
+motivo desconocido, un comentario largo o con caracteres de control (salvo salto
+de línea y tabulación) o surrogates sueltos, **422**. Un nuevo envío reemplaza el
 anterior. Requiere la migración 0005 y que `CORS_ALLOW_ORIGINS` incluya el origen del
 frontend (CORS ya admite `PATCH`).
 
@@ -578,7 +581,7 @@ python -m src.interfaces.cli.ingest "ruta/a/la/carpeta"
 
 Lee los PDF de la carpeta, extrae párrafos (pypdf en modo layout) y pide al LLM que los agrupe por significado. El modelo solo devuelve rangos JSON; el texto de cada chunk es el original. Un chunk puede abarcar varias páginas si pertenecen al mismo grupo semántico. `CHUNK_SIZE` limita grupos de varios párrafos; un párrafo individual no se corta. El campo `page` guarda la página del primer párrafo de cada fragmento, por lo que las referencias indican su página inicial y el contenido puede continuar en páginas posteriores. Los documentos largos se envían al modelo por ventanas consecutivas de unos 60 000 caracteres (los grupos no cruzan el borde de una ventana), para no superar el contexto del modelo. Luego Voyage genera los embeddings, calculados sobre el título del documento seguido del texto del fragmento para que conserve de qué trámite habla; lo que se guarda y se entrega a Claude es solo el texto del fragmento. Los vectores se guardan en `chunks`, junto al registro del documento en `documents`.
 
-El reporte indica, por archivo ingerido, cuántas páginas y fragmentos quedaron. Los documentos ya ingeridos se omiten (por su `sha256`). Un archivo ilegible, un PDF dañado o un agrupado inválido se reporta sin detener el resto. Si Voyage no responde, ese archivo se reporta como fallido y la ingesta sigue con el siguiente. Si el LLM del chunking no responde, el comando se detiene; al volver a correrlo se omiten los documentos que ya estaban guardados.
+El reporte indica, por archivo ingerido, cuántas páginas y fragmentos quedaron. Los documentos ya ingeridos se omiten (por su `sha256`). Un archivo ilegible, un PDF dañado o un agrupado inválido se reporta sin detener el resto. Si Voyage no responde, ese archivo se reporta como fallido y la ingesta sigue con el siguiente. Lo mismo ocurre si el LLM del troceado no responde, si la base de datos no está disponible o ante un error no previsto, que además queda en el log con su traza; el informe se imprime siempre. Si otro proceso guarda el mismo contenido mientras tanto, el archivo se reporta como omitido. Al volver a correr el comando se omiten los documentos que ya estaban guardados.
 
 #### Procedencia de los documentos
 
@@ -706,7 +709,8 @@ admite de 1 a 100 resultados. Cada ítem incluye `title` y `provenance`, con los
 campos públicos de las citas, fechas ISO y datos desconocidos nulos. La lista incluye
 versiones activas con vigencia registrada, pendiente o sin datos. Excluye versiones
 reemplazadas y normas etiquetadas como desplazadas o derogadas. Aplica el límite
-general de solicitudes y requiere el esquema de la migración 0004.
+general de solicitudes y requiere el esquema de la migración 0004. Si la base de
+datos no está disponible, responde 503 sin detalles internos.
 
 ### Reanudar el troceado semántico
 

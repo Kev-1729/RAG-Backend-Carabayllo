@@ -18,15 +18,17 @@ MAX_BATCH_CHARS = 24_000
 RATE_LIMIT_WAIT_SECONDS = 62.0
 RATE_LIMIT_ATTEMPTS = 5
 
-_UNAVAILABLE = (
-    voyage_error.RateLimitError,
-    voyage_error.APIConnectionError,
-    voyage_error.ServerError,
-    voyage_error.ServiceUnavailableError,
-    voyage_error.Timeout,
-)
-
 Sleep = Callable[[float], Awaitable[None]]
+
+
+def _unavailable(error: voyage_error.VoyageError) -> EmbeddingUnavailableError:
+    # Tipo y estado HTTP distinguen clave inválida, petición rechazada, límite o caída.
+    logger.warning(
+        "Voyage no disponible: %s (HTTP %s)",
+        type(error).__name__,
+        error.http_status,
+    )
+    return EmbeddingUnavailableError()
 
 
 def _batches(texts: list[str]) -> Iterator[list[str]]:
@@ -58,11 +60,12 @@ class VoyageEmbedder:
         return embeddings
 
     async def embed_query(self, text: str) -> tuple[float, ...]:
-        # Una consulta de usuario no espera minutos: ante un límite de uso, falla.
+        # Una consulta de usuario solo tiene los reintentos breves del SDK
+        # (max_retries); no hace la espera de un minuto de la ingesta.
         try:
             embeddings = await self._request([text], "query")
-        except _UNAVAILABLE as error:
-            raise EmbeddingUnavailableError() from error
+        except voyage_error.VoyageError as error:
+            raise _unavailable(error) from error
         return embeddings[0]
 
     async def _embed_document_batch(self, texts: list[str]) -> list[tuple[float, ...]]:
@@ -71,7 +74,7 @@ class VoyageEmbedder:
                 return await self._request(texts, "document")
             except voyage_error.RateLimitError as error:
                 if attempt == RATE_LIMIT_ATTEMPTS:
-                    raise EmbeddingUnavailableError() from error
+                    raise _unavailable(error) from error
                 logger.warning(
                     "Límite de uso de Voyage; se reintenta en %.0f s (intento %d de %d)",
                     RATE_LIMIT_WAIT_SECONDS,
@@ -79,8 +82,9 @@ class VoyageEmbedder:
                     RATE_LIMIT_ATTEMPTS,
                 )
                 await self._sleep(RATE_LIMIT_WAIT_SECONDS)
-            except _UNAVAILABLE as error:
-                raise EmbeddingUnavailableError() from error
+            except voyage_error.VoyageError as error:
+                # El resto (caída, clave o petición inválidas) no se espera aquí.
+                raise _unavailable(error) from error
         raise AssertionError("unreachable")  # pragma: no cover
 
     async def _request(

@@ -148,6 +148,42 @@ def test_http_patch_validates_the_body(
     repository.save_feedback.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "escaped", [r"falta\u0000", r"falta\u001b[0m", r"falta \ud83d", r"falta \udc00"]
+)
+def test_http_patch_rejects_unstorable_characters_in_the_comment(
+    monkeypatch: MonkeyPatch, escaped: str
+) -> None:
+    conversation, _, _, _, _ = _rag()
+    repository = rating_repository()
+    with _client(monkeypatch, conversation, SubmitRating(repository)) as client:
+        response = client.patch(
+            f"/messages/{MESSAGE}/rating",
+            content=f'{{"reason": "missing_source", "comment": "{escaped}"}}'.encode(),
+            headers={"Content-Type": "application/json"},
+        )
+    assert response.status_code == 422
+    repository.message_role.assert_not_awaited()
+    repository.save_feedback.assert_not_awaited()
+
+
+def test_http_patch_keeps_line_breaks_in_the_comment(
+    monkeypatch: MonkeyPatch,
+) -> None:
+    conversation, _, _, _, _ = _rag()
+    repository = rating_repository()
+    with _client(monkeypatch, conversation, SubmitRating(repository)) as client:
+        response = client.patch(
+            f"/messages/{MESSAGE}/rating",
+            json={
+                "reason": "missing_source",
+                "comment": "Primera línea\nSegunda\tcolumna",
+            },
+        )
+    assert response.status_code == 200
+    assert response.json()["comment"] == "Primera línea\nSegunda\tcolumna"
+
+
 def test_http_patch_without_rating_returns_404(monkeypatch: MonkeyPatch) -> None:
     conversation, _, _, _, _ = _rag()
     repository = rating_repository(saved=False)

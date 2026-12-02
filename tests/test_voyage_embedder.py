@@ -83,6 +83,11 @@ async def test_empty_documents_do_not_call_provider(monkeypatch: MonkeyPatch) ->
         voyage_error.ServerError,
         voyage_error.ServiceUnavailableError,
         voyage_error.Timeout,
+        voyage_error.AuthenticationError,
+        voyage_error.InvalidRequestError,
+        voyage_error.MalformedRequestError,
+        voyage_error.APIError,
+        voyage_error.TryAgain,
     ],
 )
 async def test_provider_unavailability_is_translated(
@@ -99,6 +104,26 @@ async def test_provider_unavailability_is_translated(
             await embedder.embed_documents(["documento"])
 
     assert raised.value.__cause__ is error
+
+
+@pytest.mark.parametrize("query", [True, False])
+async def test_translated_errors_log_type_and_status_without_the_text(
+    monkeypatch: MonkeyPatch, caplog: pytest.LogCaptureFixture, query: bool
+) -> None:
+    embedder, embed = make_embedder(monkeypatch)
+    embed.side_effect = voyage_error.AuthenticationError("bad key", http_status=401)
+
+    with (
+        caplog.at_level("WARNING", logger=voyage_embedder.__name__),
+        pytest.raises(EmbeddingUnavailableError),
+    ):
+        if query:
+            await embedder.embed_query("pregunta privada")
+        else:
+            await embedder.embed_documents(["texto privado"])
+
+    assert "AuthenticationError (HTTP 401)" in caplog.text
+    assert "privad" not in caplog.text
 
 
 async def test_unexpected_errors_are_not_masked(monkeypatch: MonkeyPatch) -> None:
@@ -152,6 +177,10 @@ async def test_documents_give_up_after_the_last_rate_limited_attempt(
         voyage_error.ServerError,
         voyage_error.ServiceUnavailableError,
         voyage_error.Timeout,
+        voyage_error.AuthenticationError,
+        voyage_error.InvalidRequestError,
+        voyage_error.MalformedRequestError,
+        voyage_error.APIError,
     ],
 )
 async def test_other_provider_errors_are_not_retried_for_documents(

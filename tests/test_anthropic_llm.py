@@ -1,9 +1,12 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import anthropic
+import httpx2
 import pytest
 
 from src.domain.entities import Generation
+from src.domain.exceptions import LLMUnavailableError
 from src.infrastructure.llm import anthropic_llm
 
 
@@ -84,3 +87,60 @@ async def test_generation_is_marked_truncated_when_the_provider_cut_it(
 def test_non_positive_output_cap_is_rejected(value: int) -> None:
     with pytest.raises(ValueError, match="max_tokens"):
         anthropic_llm.AnthropicLLM("test-key", "model", max_tokens=value)
+
+
+def _status_error(status: int, body: object) -> anthropic.APIStatusError:
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    response = httpx2.Response(status, request=request)
+    return anthropic.APIStatusError("private detail", response=response, body=body)
+
+
+@pytest.mark.parametrize(
+    ("body", "logged"),
+    [
+        (
+            {"type": "error", "error": {"type": "billing_error"}},
+            "APIStatusError (HTTP 400, billing_error)",
+        ),
+        (None, "APIStatusError (HTTP 400, sin tipo)"),
+        ("texto", "APIStatusError (HTTP 400, sin tipo)"),
+    ],
+)
+async def test_status_errors_log_status_and_provider_type(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    body: object,
+    logged: str,
+) -> None:
+    error = _status_error(400, body)
+    create = AsyncMock(side_effect=error)
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    monkeypatch.setattr(
+        anthropic_llm.anthropic, "AsyncAnthropic", Mock(return_value=client)
+    )
+    llm = anthropic_llm.AnthropicLLM("test-key", "model")
+
+    with caplog.at_level("WARNING"), pytest.raises(LLMUnavailableError) as raised:
+        await llm.generate("system", "pregunta privada")
+
+    assert raised.value.__cause__ is error
+    assert logged in caplog.text
+    assert "private detail" not in caplog.text
+    assert "pregunta privada" not in caplog.text
+
+
+async def test_network_errors_log_their_type(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    create = AsyncMock(side_effect=httpx2.ConnectError("private detail"))
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    monkeypatch.setattr(
+        anthropic_llm.anthropic, "AsyncAnthropic", Mock(return_value=client)
+    )
+    llm = anthropic_llm.AnthropicLLM("test-key", "model")
+
+    with caplog.at_level("WARNING"), pytest.raises(LLMUnavailableError):
+        await llm.generate("system", "question")
+
+    assert "Anthropic no disponible: ConnectError" in caplog.text
+    assert "private detail" not in caplog.text

@@ -4,10 +4,14 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from src.domain.entities import Chunk, Document, Page, Provenance
-from src.domain.exceptions import DocumentReplacementError
+from src.domain.exceptions import (
+    DocumentReplacementError,
+    DocumentStoreUnavailableError,
+    DuplicateDocumentError,
+)
 from src.infrastructure.db.document_repository import SqlAlchemyDocumentRepository
 from src.infrastructure.db.models import DocumentModel
 
@@ -109,3 +113,77 @@ async def test_document_without_provenance_leaves_the_columns_empty() -> None:
     stored = session.add.call_args_list[0].args[0]
     assert stored.source_url is None
     assert stored.validity_status is None
+
+
+class UniqueViolationError(Exception):
+    def __init__(self, constraint_name: str) -> None:
+        super().__init__("duplicate key value")
+        self.constraint_name = constraint_name
+
+
+def integrity_error(constraint: str, *, named: bool) -> IntegrityError:
+    driver_error = Exception(
+        f'duplicate key value violates unique constraint "{constraint}"'
+    )
+    if named:
+        driver_error.__cause__ = UniqueViolationError(constraint)
+    return IntegrityError("insert", {}, driver_error)
+
+
+@pytest.mark.parametrize("named", [True, False])
+async def test_duplicate_content_without_replacement_is_a_domain_error(
+    named: bool,
+) -> None:
+    repo, session = repository()
+    error = integrity_error("uq_documents_sha256", named=named)
+    session.flush.side_effect = error
+    with pytest.raises(DuplicateDocumentError) as raised:
+        await repo.save(DOCUMENT, CHUNKS)
+    assert raised.value.__cause__ is error
+
+
+async def test_other_integrity_errors_are_not_masked_as_duplicates() -> None:
+    repo, session = repository()
+    session.flush.side_effect = integrity_error("fk_chunks_document_id", named=True)
+    with pytest.raises(IntegrityError):
+        await repo.save(DOCUMENT, CHUNKS)
+
+
+@pytest.mark.parametrize("found", [True, False])
+async def test_can_supersede_checks_current_version_without_locking(
+    found: bool,
+) -> None:
+    repo, session = repository()
+    session.scalar.return_value = UUID(int=1) if found else None
+    assert await repo.can_supersede(UUID(int=1)) is found
+    statement = session.scalar.await_args.args[0].compile(dialect=postgresql.dialect())
+    sql = str(statement)
+    assert "documents.superseded_by_id IS NULL" in sql
+    assert "FOR UPDATE" not in sql
+    assert UUID(int=1) in statement.params.values()
+    session.begin.assert_not_called()
+
+
+DOWN = OperationalError("select", {}, ConnectionRefusedError())
+
+
+@pytest.mark.parametrize("error", [DOWN, ConnectionRefusedError(), TimeoutError()])
+@pytest.mark.parametrize(
+    "operation", ["list_current", "exists", "can_supersede", "save"]
+)
+async def test_database_outages_become_a_domain_error(
+    error: Exception, operation: str
+) -> None:
+    repo, session = repository()
+    session.execute.side_effect = error
+    session.scalar.side_effect = error
+    session.flush.side_effect = error
+    calls = {
+        "list_current": lambda: repo.list_current(0, 10, "q"),
+        "exists": lambda: repo.exists("a" * 64),
+        "can_supersede": lambda: repo.can_supersede(UUID(int=1)),
+        "save": lambda: repo.save(DOCUMENT, CHUNKS),
+    }
+    with pytest.raises(DocumentStoreUnavailableError) as raised:
+        await calls[operation]()
+    assert raised.value.__cause__ is error
