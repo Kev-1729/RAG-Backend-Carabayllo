@@ -6,12 +6,13 @@ from src.application.answer.answer_query import AnswerQuery
 from src.application.answer.conversation_query import ConversationQuery
 from src.application.answer.submit_rating import SubmitRating
 from src.config import get_settings
-from src.domain.ports import RequestLimiter
+from src.domain.ports import DocumentCatalog, RequestLimiter
 from src.infrastructure.db.chunk_retriever import SqlAlchemyChunkRetriever
 from src.infrastructure.db.conversation_repository import (
     SqlAlchemyConversationRepository,
 )
 from src.infrastructure.db.database import create_engine, create_session_factory
+from src.infrastructure.db.document_repository import SqlAlchemyDocumentRepository
 from src.infrastructure.db.models import EMBEDDING_DIMENSION
 from src.infrastructure.db.rating_repository import SqlAlchemyRatingRepository
 from src.infrastructure.db.request_limiter import SqlAlchemyRequestLimiter
@@ -24,6 +25,7 @@ class AnswerServices:
     conversation_query: ConversationQuery
     submit_rating: SubmitRating
     request_limiter: RequestLimiter
+    document_catalog: DocumentCatalog
 
 
 @asynccontextmanager
@@ -56,4 +58,5 @@ async def answer_services() -> AsyncIterator[AnswerServices]:
             ),
             SubmitRating(SqlAlchemyRatingRepository(session_factory)),
             SqlAlchemyRequestLimiter(session_factory),
+            SqlAlchemyDocumentRepository(session_factory),
         )

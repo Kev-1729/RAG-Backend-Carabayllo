@@ -14,6 +14,7 @@ async def ingest(
     folder: Path,
     supersedes: UUID | None = None,
     manifest: ProvenanceManifest | None = None,
+    checkpoint_dir: Path | None = None,
 ) -> IngestionReport:
     files: list[SourceFile] = []
     unreadable: list[tuple[str, str]] = []
@@ -47,7 +48,12 @@ async def ingest(
                 provenance=entry.provenance if entry else None,
             )
         )
-    async with ingest_documents() as use_case:
+    context = (
+        ingest_documents()
+        if checkpoint_dir is None
+        else ingest_documents(checkpoint_dir)
+    )
+    async with context as use_case:
         report = await use_case.execute(files)
     report.failed.extend(unreadable)
     report.without_provenance.extend(without_provenance)
@@ -69,6 +75,14 @@ def print_report(report: IngestionReport) -> None:
     for name, reason in report.failed:
         print(f"  ! {name}: {reason}")
 
+    if report.usage:
+        print("Tokens del troceado (entrada / salida):")
+        for name, usage in report.usage.items():
+            print(f"  {name}: {usage.input_tokens} / {usage.output_tokens}")
+        input_total = sum(usage.input_tokens for usage in report.usage.values())
+        output_total = sum(usage.output_tokens for usage in report.usage.values())
+        print(f"  Total: {input_total} / {output_total}")
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -87,6 +101,11 @@ def main() -> int:
         metavar="CSV",
         help="manifiesto CSV con la procedencia; se cruza por el SHA-256 del archivo",
     )
+    parser.add_argument(
+        "--checkpoint-dir",
+        type=Path,
+        help="carpeta local para reanudar ventanas del troceado",
+    )
     args = parser.parse_args()
     if not args.folder.is_dir():
         parser.error(f"no existe la carpeta: {args.folder}")
@@ -100,7 +119,12 @@ def main() -> int:
         except (OSError, InvalidManifestError) as error:
             parser.error(f"no se pudo leer el manifiesto: {error}")
 
-    report = asyncio.run(ingest(args.folder, args.replace, manifest))
+    operation = (
+        ingest(args.folder, args.replace, manifest)
+        if args.checkpoint_dir is None
+        else ingest(args.folder, args.replace, manifest, args.checkpoint_dir)
+    )
+    report = asyncio.run(operation)
     print_report(report)
     return 1 if report.failed else 0
 

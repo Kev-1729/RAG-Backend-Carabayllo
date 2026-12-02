@@ -3,12 +3,14 @@ from dataclasses import dataclass, field
 from typing import Protocol
 from uuid import UUID
 
+from src.application.ingest.checkpoints import ChunkingUsage
 from src.domain.entities import Chunk, Document, Page, Provenance
 from src.domain.exceptions import (
     DocumentReplacementError,
     EmbeddingUnavailableError,
     InvalidChunkingError,
     InvalidDocumentError,
+    LLMUnavailableError,
 )
 from src.domain.ports import DocumentRepository, Embedder, PdfLoader
 
@@ -34,11 +36,18 @@ class IngestionReport:
     ingested: list[IngestedDocument] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
+    usage: dict[str, ChunkingUsage] = field(default_factory=dict)
     without_provenance: list[str] = field(default_factory=list)
 
 
 class ParagraphChunker(Protocol):
-    async def split(self, pages: tuple[Page, ...]) -> list[tuple[int, str]]: ...
+    async def split(
+        self,
+        pages: tuple[Page, ...],
+        *,
+        document_sha256: str = "",
+        usage: ChunkingUsage | None = None,
+    ) -> list[tuple[int, str]]: ...
 
 
 def _embedding_input(title: str, text: str) -> str:
@@ -98,10 +107,18 @@ class IngestDocuments:
                 pages=pages,
                 provenance=source.provenance,
             )
+            usage = report.usage.setdefault(source.name, ChunkingUsage())
             try:
-                pieces = await self._chunker.split(document.pages)
+                pieces = await self._chunker.split(
+                    document.pages, document_sha256=sha256, usage=usage
+                )
             except InvalidChunkingError as error:
                 report.failed.append((source.name, str(error)))
+                continue
+            except LLMUnavailableError:
+                report.failed.append(
+                    (source.name, "el proveedor de troceado no está disponible")
+                )
                 continue
             if not pieces:
                 report.failed.append((document.file_name, "el PDF no tiene texto"))

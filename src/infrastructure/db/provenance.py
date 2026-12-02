@@ -27,6 +27,6 @@ def provenance_from_row(row: Any) -> Provenance | None:
         retrieved_at=row.retrieved_at,
         validity_status=row.validity_status,
         treatment=row.treatment,
-        original_sha256=row.original_sha256,
+        original_sha256=getattr(row, "original_sha256", None),
     )
     return provenance if provenance != Provenance() else None

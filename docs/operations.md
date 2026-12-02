@@ -129,3 +129,20 @@ para actualizar una versión: usar el reemplazo explícito de documentos.
   detención ante errores de migración.
 - Definir retención, acceso administrativo, respaldo y recuperación.
 - Ejecutar y registrar una validación real en el destino elegido.
+
+
+## Puntos de control y catálogo
+
+- Indicar `--checkpoint-dir` con una ruta local escribible para poder reanudar el
+  troceado. Conservar esa ruta entre reintentos del mismo PDF. Los archivos JSON
+  contienen rangos de párrafos y se reemplazan atómicamente. El paso de embeddings
+  y la escritura en base se realizan cuando termina el troceado.
+- El informe cuenta tokens del troceado informados por el proveedor en la ejecución.
+  Incluye respuestas inválidas que provocaron otro intento y excluye ventanas
+  recuperadas del disco.
+- Verificar `GET /documents` después de desplegar la migración 0004. El catálogo usa
+  paginación por desplazamiento y el limitador general de la API.
+- El Dockerfile pasa `--no-proxy-headers`. El limitador usa la dirección del par de
+  conexión reportada por ASGI. La dirección que recibe en Render sigue por verificar
+  con el despliegue. El umbral predeterminado fuera de alcance es una distancia
+  coseno de 0,65, configurable mediante `RETRIEVAL_OUT_OF_SCOPE_DISTANCE`.

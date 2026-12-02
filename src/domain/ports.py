@@ -4,6 +4,7 @@ from uuid import UUID
 
 from src.domain.entities import (
     Answer,
+    CatalogDocument,
     ChatMessage,
     Chunk,
     Document,
@@ -75,6 +76,12 @@ class ChunkRetriever(Protocol):
         no indisponibilidad del servicio.
         """
         ...
+
+
+class DocumentCatalog(Protocol):
+    async def list_current(
+        self, offset: int, limit: int, search: str
+    ) -> list[CatalogDocument]: ...
 
 
 class DocumentRepository(Protocol):

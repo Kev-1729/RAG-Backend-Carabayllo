@@ -82,6 +82,12 @@ class Provenance:
 
 
 @dataclass(frozen=True)
+class CatalogDocument:
+    title: str
+    provenance: Provenance | None
+
+
+@dataclass(frozen=True)
 class Document:
     title: str
     file_name: str

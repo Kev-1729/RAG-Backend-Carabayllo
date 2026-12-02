@@ -19,7 +19,7 @@ from src.domain.exceptions import (
     RetrievalUnavailableError,
 )
 from src.interfaces.request_limits import RequestBodyLimit
-from src.interfaces.routers import conversations, health, query, ratings
+from src.interfaces.routers import conversations, documents, health, query, ratings
 
 
 @asynccontextmanager
@@ -28,12 +28,14 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.conversation_query = services.conversation_query
         application.state.submit_rating = services.submit_rating
         application.state.request_limiter = services.request_limiter
+        application.state.document_catalog = services.document_catalog
         try:
             yield
         finally:
             del application.state.conversation_query
             del application.state.submit_rating
             del application.state.request_limiter
+            del application.state.document_catalog
 
 
 def create_application() -> FastAPI:
@@ -60,6 +62,7 @@ def create_application() -> FastAPI:
     )
 
     application.include_router(health.router)
+    application.include_router(documents.router)
     application.include_router(query.router)
     application.include_router(conversations.router)
     application.include_router(ratings.router)
