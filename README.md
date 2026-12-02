@@ -165,8 +165,8 @@ Copia `.env.example` a `.env` y completa los valores. **Nunca subas `.env` al re
 | `API_ACCESS_SECRET` | Sí | Secreto aleatorio de al menos 32 caracteres para firmar los tokens de conversación |
 | `API_REQUESTS_PER_MINUTE` | No | Solicitudes por IP y minuto. Por defecto 60 |
 | `API_QUERIES_PER_MINUTE` | No | Consultas JSON y SSE combinadas por IP y minuto. Por defecto 10 |
-| `API_MAX_BODY_BYTES` | No | Tamaño máximo del cuerpo POST. Por defecto 16384 bytes |
-| `API_BODY_TIMEOUT_SECONDS` | No | Tiempo para recibir el cuerpo POST. Por defecto 10 segundos |
+| `API_MAX_BODY_BYTES` | No | Tamaño máximo del cuerpo en POST, PUT y PATCH. Por defecto 16384 bytes |
+| `API_BODY_TIMEOUT_SECONDS` | No | Tiempo para recibir el cuerpo en POST, PUT y PATCH. Por defecto 10 segundos |
 | `LLM_MODEL` | Sí | Modelo a usar, p. ej. `claude-sonnet-5-5` |
 | `LLM_MAX_OUTPUT_TOKENS` | No | Tope de tokens de salida por respuesta de Claude, entre 256 y 16000. Por defecto `4096`. Si una respuesta lo alcanza se trata como fallo del servicio, así que conviene un valor holgado; la ingesta con corte semántico usa su propio tope |
 | `DATABASE_URL` | Sí | Conexión a PostgreSQL. En Supabase: **Connect → Direct → Session pooler**, cambiando `postgresql://` por `postgresql+asyncpg://` y agregando `?ssl=require` |
@@ -314,7 +314,7 @@ Las fuentes describen el contexto enviado al modelo y se deduplican por identifi
 
 `provenance` indica el origen verificable del documento (URL oficial, entidad emisora, tipo y número de norma, fechas de publicación y de consulta, estado de vigencia y tratamiento aplicado al archivo). Es `null` si el documento se ingirió sin manifiesto, y cada campo desconocido es `null`. `validity_status` toma uno de estos valores: `vigente`, `no_verificado`, `desplazada` o `derogada`. El mismo campo aparece en el evento final del streaming y en el historial de una conversación.
 
-Sin fragmentos relevantes, se devuelve una respuesta fija en español con `sources: []`, sin llamar a Claude. Si el modelo considera insuficiente el contexto, se le indica devolver la misma abstención. Las preguntas vacías devuelven 422; la indisponibilidad de Voyage, de la búsqueda o de Claude devuelve 503 sin detalles internos.
+Sin fragmentos relevantes, se devuelve una respuesta fija en español con `sources: []`, sin llamar a Claude. Si el modelo considera insuficiente el contexto, se le indica devolver la misma abstención. Las preguntas vacías o con caracteres de control (salvo salto de línea y tabulación) o surrogates sueltos devuelven 422 antes de llamar a Voyage o Claude; la indisponibilidad de Voyage, de la búsqueda o de Claude devuelve 503 sin detalles internos.
 
 El [lifespan de FastAPI](https://fastapi.tiangolo.com/advanced/events/) obtiene el caso de uso desde `container`, crea el engine y los adaptadores una vez por instancia de aplicación y cierra el engine y el cliente LLM al apagarla. Cada búsqueda usa su propia sesión de base de datos.
 
@@ -511,7 +511,8 @@ X-Conversation-Token: <token>
 `missing_source`; `comment` es opcional, de hasta 500 caracteres, y se guarda sin
 espacios en los extremos (vacío se guarda como nulo). Devuelve **200** con
 `message_id`, `reason` y `comment`. Sin calificación previa responde **404**; un
-motivo desconocido o un comentario largo, **422**. Un nuevo envío reemplaza el
+motivo desconocido, un comentario largo o con caracteres de control (salvo salto
+de línea y tabulación) o surrogates sueltos, **422**. Un nuevo envío reemplaza el
 anterior. Requiere la migración 0005 y que `CORS_ALLOW_ORIGINS` incluya el origen del
 frontend (CORS ya admite `PATCH`).
 

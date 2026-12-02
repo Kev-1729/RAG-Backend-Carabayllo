@@ -3,6 +3,9 @@ import asyncio
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+# Métodos cuyo cuerpo se limita en tamaño y tiempo de recepción.
+BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+
 
 class _BodyTooLargeError(Exception):
     pass
@@ -15,7 +18,7 @@ class RequestBodyLimit:
         self.timeout = timeout
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST":
+        if scope["type"] != "http" or scope["method"] not in BODY_METHODS:
             await self.app(scope, receive, send)
             return
         try:

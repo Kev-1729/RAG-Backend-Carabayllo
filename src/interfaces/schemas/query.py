@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 from src.domain.entities import AnswerSource, Provenance
+from src.interfaces.schemas.text import ensure_storable_text
 
 
 class QueryRequest(BaseModel):
@@ -16,6 +17,11 @@ class QueryRequest(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+    @field_validator("question")
+    @classmethod
+    def reject_unstorable_characters(cls, value: str) -> str:
+        return ensure_storable_text(value)
 
 
 class ProvenanceResponse(BaseModel):

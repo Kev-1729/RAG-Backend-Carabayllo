@@ -1,7 +1,11 @@
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -29,6 +33,15 @@ from src.interfaces.routers import (
     query,
     ratings,
 )
+
+
+class _AsciiJSONResponse(JSONResponse):
+    """JSON escapado en ASCII: un surrogate suelto del cliente no rompe la respuesta."""
+
+    def render(self, content: Any) -> bytes:
+        return json.dumps(
+            content, ensure_ascii=True, allow_nan=False, separators=(",", ":")
+        ).encode("ascii")
 
 
 @asynccontextmanager
@@ -79,6 +92,16 @@ def create_application() -> FastAPI:
     application.include_router(conversations.router)
     application.include_router(ratings.router)
     application.include_router(quality.router)
+
+    @application.exception_handler(RequestValidationError)
+    async def invalid_request(
+        _: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        # Igual que el manejador de FastAPI, pero el eco de la entrada inválida puede
+        # traer surrogates sueltos, que no se pueden codificar en UTF-8.
+        return _AsciiJSONResponse(
+            status_code=422, content={"detail": jsonable_encoder(error.errors())}
+        )
 
     @application.exception_handler(MessageNotFoundError)
     async def message_not_found(_: Request, __: MessageNotFoundError) -> JSONResponse:

@@ -148,6 +148,43 @@ async def test_slow_body_times_out_before_app() -> None:
     app.assert_not_awaited()
 
 
+def test_oversized_patch_body_rejected_before_dependencies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    use_case, _, _, _, _ = _rag()
+    repository = AsyncMock(spec=RatingRepository)
+    with _client(monkeypatch, use_case, SubmitRating(repository)) as client:
+        assert isinstance(client.app, FastAPI)
+        response = client.patch(
+            f"/messages/{UUID(int=1)}/rating",
+            json={"reason": "other", "comment": "x" * 20000},
+        )
+        assert response.status_code == 413
+        client.app.state.request_limiter.allow.assert_not_awaited()
+    repository.save_feedback.assert_not_awaited()
+
+
+@pytest.mark.parametrize("method", ["PATCH", "PUT"])
+async def test_slow_body_times_out_for_every_method_with_body(method: str) -> None:
+    app = AsyncMock()
+    middleware = RequestBodyLimit(app, max_bytes=100, timeout=0.01)
+    receive = AsyncMock(side_effect=asyncio.Event().wait)
+    send = AsyncMock()
+    await middleware({"type": "http", "method": method}, receive, send)
+    assert send.await_args_list[0].args[0]["status"] == 408
+    app.assert_not_awaited()
+
+
+async def test_bodyless_methods_pass_through_untouched() -> None:
+    app = AsyncMock()
+    middleware = RequestBodyLimit(app, max_bytes=100, timeout=0.01)
+    receive = AsyncMock()
+    send = AsyncMock()
+    await middleware({"type": "http", "method": "GET"}, receive, send)
+    app.assert_awaited_once()
+    receive.assert_not_awaited()
+
+
 @pytest.mark.parametrize("allowed", [True, False])
 async def test_limiter_uses_atomic_postgres_upsert(allowed: bool) -> None:
     session = AsyncMock()

@@ -1,8 +1,9 @@
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.domain.entities import MAX_RATING_COMMENT, RatingReason
+from src.interfaces.schemas.text import ensure_storable_text
 
 
 class RatingRequest(BaseModel):
@@ -19,6 +20,11 @@ class RatingFeedbackRequest(BaseModel):
 
     reason: RatingReason
     comment: str | None = Field(default=None, max_length=MAX_RATING_COMMENT)
+
+    @field_validator("comment")
+    @classmethod
+    def reject_unstorable_characters(cls, value: str | None) -> str | None:
+        return None if value is None else ensure_storable_text(value)
 
 
 class RatingFeedbackResponse(BaseModel):
