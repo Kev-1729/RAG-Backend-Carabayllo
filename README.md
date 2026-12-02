@@ -175,6 +175,7 @@ Copia `.env.example` a `.env` y completa los valores. **Nunca subas `.env` al re
 | `EMBEDDING_MODEL` | No | Modelo de embeddings. Por defecto `voyage-4`; debe generar vectores de 1024 dimensiones |
 | `CHUNK_SIZE` | No | Tope en caracteres para un grupo de varios párrafos. Por defecto `1000`. Un párrafo solo no se corta |
 | `RETRIEVAL_MAX_DISTANCE` | No | Distancia coseno máxima aceptada, entre 0 y 2. Por defecto `0.5`, valor inicial pendiente de calibración con preguntas reales |
+| `QUALITY_ACCESS_KEY` | No | Clave de al menos 16 caracteres para `GET /quality/summary`. Sin ella el endpoint responde 404 |
 | `RETRIEVAL_OUT_OF_SCOPE_DISTANCE` | No | Sin fragmentos relevantes, distancia mínima a partir de la cual la pregunta se considera ajena a los trámites y se responde con el mensaje de fuera de alcance en lugar del de falta de información. Por defecto `0.65`; nunca queda por debajo de `RETRIEVAL_MAX_DISTANCE` |
 
 ---
@@ -186,8 +187,8 @@ Copia `.env.example` a `.env` y completa los valores. **Nunca subas `.env` al re
 | `documents` | Un registro por PDF ingerido. El `sha256` del archivo evita ingerir el mismo documento dos veces. Si una versión nueva lo reemplaza, se conserva y `superseded_by_id` apunta a la nueva. |
 | `chunks` | Fragmentos de cada documento con su página inicial (para las citas) y su embedding (`vector(1024)`), indexado con HNSW para la búsqueda por similitud. |
 | `conversations` | Una fila por conversación. Agrupa los mensajes para la memoria conversacional. |
-| `messages` | Una fila por pregunta (`user`) o respuesta (`assistant`), en orden por `created_at`. Las nuevas respuestas guardan latencia y, cuando interviene el LLM, modelo y tokens reportados por el proveedor. |
-| `ratings` | Calificación de 1 a 5 estrellas de una respuesta. Opcional y una sola por respuesta. |
+| `messages` | Una fila por pregunta (`user`) o respuesta (`assistant`), en orden por `created_at`. Las nuevas respuestas guardan latencia, su desenlace (`outcome`: `answered`, `no_information`, `out_of_scope` o `conversational`) y, cuando interviene el LLM, modelo y tokens reportados por el proveedor. Las respuestas anteriores a la migración 0005 tienen `outcome` vacío. |
+| `ratings` | Calificación de 1 a 5 estrellas de una respuesta. Opcional y una sola por respuesta. Puede llevar un motivo (`reason`) y un comentario de hasta 500 caracteres. |
 | `request_limits` | Contadores compartidos entre procesos para limitar solicitudes por cliente y minuto |
 | `message_references` | Chunks del contexto de respuestas sin abstención, con su puesto (`rank`) y similitud coseno (`score`). No certifican citas utilizadas por el modelo. |
 
@@ -489,9 +490,47 @@ respuesta ya calificada, **409**; y la indisponibilidad de almacenamiento, **503
 La calificación no se modifica ni se elimina. La restricción de una por respuesta
 también se aplica a solicitudes simultáneas mediante la clave primaria existente.
 
-Se reutiliza `ratings`, sin migraciones ni llamadas a Voyage o Claude. Calificar no
-modifica el consumo ni la latencia de la respuesta. La regla es una calificación por
-mensaje. La solicitud debe presentar el token de la conversación del mensaje.
+Calificar no llama a Voyage ni a Claude y no modifica el consumo ni la latencia de la
+respuesta. La regla es una calificación por mensaje. La solicitud debe presentar el
+token de la conversación del mensaje.
+
+#### «¿Qué faltó?»
+
+Después de calificar, la interfaz pide un motivo cuando la respuesta recibió 1 o 2
+estrellas:
+
+```http
+PATCH /messages/{message_id}/rating
+Content-Type: application/json
+X-Conversation-Token: <token>
+
+{"reason": "outdated", "comment": "El monto cambió"}
+```
+
+`reason` es uno de `incorrect`, `outdated`, `unanswered`, `confusing` o
+`missing_source`; `comment` es opcional, de hasta 500 caracteres, y se guarda sin
+espacios en los extremos (vacío se guarda como nulo). Devuelve **200** con
+`message_id`, `reason` y `comment`. Sin calificación previa responde **404**; un
+motivo desconocido o un comentario largo, **422**. Un nuevo envío reemplaza el
+anterior. Requiere la migración 0005 y que `CORS_ALLOW_ORIGINS` incluya el origen del
+frontend (CORS ya admite `PATCH`).
+
+### Resumen de calidad
+
+Panel interno del equipo. Incluye preguntas de vecinos, así que exige una clave:
+
+```http
+GET /quality/summary?days=7
+X-Quality-Key: <QUALITY_ACCESS_KEY>
+```
+
+`days` va de 1 a 90 (por defecto 7). Devuelve el total de preguntas, las
+calificaciones (cantidad, promedio, distribución por estrellas y cuántas tienen 1 o 2),
+las respuestas sin información en los documentos y fuera de alcance, las 10
+respuestas peor calificadas con su pregunta, motivo y comentario, y hasta 20
+preguntas sin respuesta agrupadas sin distinguir mayúsculas, tildes ni signos. Sin
+`QUALITY_ACCESS_KEY` configurada responde **404**; con una clave errónea, **401**.
+Los conteos de abstenciones solo cubren respuestas guardadas desde la migración 0005.
 
 ### Consumo y latencia de respuestas
 
