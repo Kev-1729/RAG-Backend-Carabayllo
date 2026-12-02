@@ -189,7 +189,7 @@ async def test_abstains_without_llm_when_no_relevant_context(
 ) -> None:
     use_case, llm, _, _ = make_query(matches)
     assert await use_case.execute(Query("pregunta")) == Answer(
-        ABSTENTION_MESSAGE, input_tokens=0, output_tokens=0
+        ABSTENTION_MESSAGE, input_tokens=0, output_tokens=0, outcome="no_information"
     )
     llm.generate.assert_not_awaited()
 
@@ -212,7 +212,9 @@ async def test_source_falls_back_to_file_name() -> None:
 async def test_llm_abstention_has_no_sources() -> None:
     use_case, llm, _, _ = make_query([chunk()])
     llm.generate.return_value = Generation(f" {ABSTENTION_MESSAGE}\n")
-    assert await use_case.execute(Query("pregunta ajena")) == Answer(ABSTENTION_MESSAGE)
+    assert await use_case.execute(Query("pregunta ajena")) == Answer(
+        ABSTENTION_MESSAGE, outcome="no_information"
+    )
 
 
 @pytest.mark.parametrize("abstains", [False, True])
@@ -280,7 +282,9 @@ async def test_streamed_messages_without_a_question_skip_search_and_model() -> N
     events = [event async for event in use_case.stream(Query("Buenos días"))]
 
     assert isinstance(events[0], str)
-    assert events[1] == Answer(text=events[0], input_tokens=0, output_tokens=0)
+    assert events[1] == Answer(
+        text=events[0], input_tokens=0, output_tokens=0, outcome="conversational"
+    )
     assert len(events) == 2
     embedder.embed_query.assert_not_awaited()
     llm.stream.assert_not_called()
@@ -308,8 +312,14 @@ async def test_without_relevant_context_the_message_tells_scope_from_missing_inf
     answer = await use_case.execute(Query("pregunta"))
     streamed = [event async for event in use_case.stream(Query("pregunta"))]
 
-    assert answer == Answer(message, input_tokens=0, output_tokens=0)
-    assert streamed == [message, Answer(message, input_tokens=0, output_tokens=0)]
+    expected = Answer(
+        message,
+        input_tokens=0,
+        output_tokens=0,
+        outcome="out_of_scope" if message == OUT_OF_SCOPE_MESSAGE else "no_information",
+    )
+    assert answer == expected
+    assert streamed == [message, expected]
     llm.generate.assert_not_awaited()
 
 
@@ -376,3 +386,21 @@ async def test_sources_carry_the_provenance_of_the_retrieved_document() -> None:
     answer = await use_case.execute(Query("¿Cuánto es el arbitrio?"))
 
     assert answer.sources[0].provenance == provenance
+
+
+async def test_gate_answers_are_marked_as_conversational() -> None:
+    use_case, _, _, _ = make_query([chunk()])
+    answer = await use_case.execute(Query("Hola"))
+    assert answer.outcome == "conversational"
+
+
+async def test_grounded_answers_are_marked_as_answered() -> None:
+    use_case, _, _, _ = make_query([chunk()])
+    assert (await use_case.execute(Query("pregunta"))).outcome == "answered"
+
+
+async def test_model_out_of_scope_reply_is_marked_as_such() -> None:
+    use_case, llm, _, _ = make_query([chunk()])
+    llm.generate.return_value = Generation(OUT_OF_SCOPE_MESSAGE)
+    answer = await use_case.execute(Query("pregunta"))
+    assert (answer.outcome, answer.sources) == ("out_of_scope", ())

@@ -146,6 +146,7 @@ class SqlAlchemyConversationRepository:
                             input_tokens=answer.input_tokens,
                             output_tokens=answer.output_tokens,
                             latency_ms=answer.latency_ms,
+                            outcome=answer.outcome,
                             created_at=now + timedelta(microseconds=1),
                         ),
                     ]

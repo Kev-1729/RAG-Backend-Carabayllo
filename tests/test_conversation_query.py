@@ -288,7 +288,11 @@ async def test_stream_saves_abstention_in_new_conversation_without_llm_call() ->
     assert isinstance(final, Answer)
     assert final.latency_ms is not None
     saved = Answer(
-        ABSTENTION_MESSAGE, input_tokens=0, output_tokens=0, latency_ms=final.latency_ms
+        ABSTENTION_MESSAGE,
+        input_tokens=0,
+        output_tokens=0,
+        latency_ms=final.latency_ms,
+        outcome="no_information",
     )
     assert events == [
         ABSTENTION_MESSAGE,

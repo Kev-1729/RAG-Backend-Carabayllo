@@ -6,6 +6,7 @@ from uuid import UUID
 from src.application.answer.question_gate import GATE_MESSAGES, classify_question
 from src.domain.entities import (
     Answer,
+    AnswerOutcome,
     AnswerReference,
     AnswerSource,
     ChatMessage,
@@ -29,6 +30,10 @@ OUT_OF_SCOPE_MESSAGE = (
     "privadas."
 )
 ABSTENTION_MESSAGES = frozenset({ABSTENTION_MESSAGE, OUT_OF_SCOPE_MESSAGE})
+ABSTENTION_OUTCOMES: dict[str, AnswerOutcome] = {
+    ABSTENTION_MESSAGE: "no_information",
+    OUT_OF_SCOPE_MESSAGE: "out_of_scope",
+}
 # Valor predeterminado de distancia coseno para clasificar como fuera de
 # alcance una consulta sin fragmentos relevantes. El contenedor puede configurarlo.
 OUT_OF_SCOPE_DISTANCE = 0.65
@@ -103,10 +108,20 @@ class AnswerQuery:
     ) -> Answer:
         kind = classify_question(query.text)
         if kind is not None:
-            return Answer(text=GATE_MESSAGES[kind], input_tokens=0, output_tokens=0)
+            return Answer(
+                text=GATE_MESSAGES[kind],
+                input_tokens=0,
+                output_tokens=0,
+                outcome="conversational",
+            )
         prompt, relevant, sources, fallback = await self._prepare(query, history)
         if not relevant:
-            return Answer(text=fallback, input_tokens=0, output_tokens=0)
+            return Answer(
+                text=fallback,
+                input_tokens=0,
+                output_tokens=0,
+                outcome=ABSTENTION_OUTCOMES[fallback],
+            )
         generation = await self._llm.generate(system=SYSTEM_PROMPT, prompt=prompt)
         if generation.truncated:
             raise LLMUnavailableError()
@@ -124,12 +139,19 @@ class AnswerQuery:
         if kind is not None:
             message = GATE_MESSAGES[kind]
             yield message
-            yield Answer(text=message, input_tokens=0, output_tokens=0)
+            yield Answer(
+                text=message, input_tokens=0, output_tokens=0, outcome="conversational"
+            )
             return
         prompt, relevant, sources, fallback = await self._prepare(query, history)
         if not relevant:
             yield fallback
-            yield Answer(text=fallback, input_tokens=0, output_tokens=0)
+            yield Answer(
+                text=fallback,
+                input_tokens=0,
+                output_tokens=0,
+                outcome=ABSTENTION_OUTCOMES[fallback],
+            )
             return
         parts: list[str] = []
         generation = None
@@ -231,4 +253,5 @@ class AnswerQuery:
             model=generation.model,
             input_tokens=generation.input_tokens,
             output_tokens=generation.output_tokens,
+            outcome=ABSTENTION_OUTCOMES[stripped] if abstained else "answered",
         )
