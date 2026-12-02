@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import (
     InterfaceError,
     OperationalError,
@@ -35,7 +35,14 @@ class SqlAlchemyChunkRetriever:
                 *PROVENANCE_COLUMNS,
             )
             .join(DocumentModel, ChunkModel.document_id == DocumentModel.id)
-            .where(DocumentModel.superseded_by_id.is_(None))
+            .where(
+                DocumentModel.superseded_by_id.is_(None),
+                # Una norma derogada no debe usarse para responder.
+                or_(
+                    DocumentModel.validity_status.is_(None),
+                    DocumentModel.validity_status != "derogada",
+                ),
+            )
             .order_by(distance)
             .limit(k)
         )

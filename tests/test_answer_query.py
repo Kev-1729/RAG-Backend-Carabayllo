@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -65,6 +66,58 @@ async def test_truncated_generation_is_not_delivered_as_a_complete_answer() -> N
     llm.generate.return_value = Generation("Presenta los requisitos", truncated=True)
     with pytest.raises(LLMUnavailableError):
         await use_case.execute(Query("¿Qué necesito?"))
+
+
+async def test_context_carries_norm_date_validity_and_treatment() -> None:
+    sourced = RetrievedChunk(
+        DOCUMENT_ID,
+        "Ordenanza 535",
+        "535.pdf",
+        1,
+        "Monto",
+        0.2,
+        chunk_id=UUID(int=99),
+        provenance=Provenance(
+            norm_type="Ordenanza municipal",
+            norm_number="535-MDC",
+            published_at=date(2026, 7, 3),
+            validity_status="no_verificado",
+            treatment="OCR",
+        ),
+    )
+    use_case, llm, _, _ = make_query([sourced, chunk("Otro", page=2)])
+    await use_case.execute(Query("¿Cuánto cuesta?"))
+
+    context = json.loads(llm.generate.await_args.kwargs["prompt"])["context"]
+    assert context[0]["norma"] == "Ordenanza municipal 535-MDC"
+    assert context[0]["publicada"] == "2026-07-03"
+    assert context[0]["vigencia"] == "no_verificado"
+    assert context[0]["tratamiento"] == "OCR"
+    assert set(context[1]) == {"source", "document", "page", "content"}
+
+
+async def test_context_omits_unknown_provenance_fields() -> None:
+    partial = RetrievedChunk(
+        DOCUMENT_ID,
+        "Guía",
+        "guia.pdf",
+        1,
+        "Texto",
+        0.2,
+        chunk_id=UUID(int=99),
+        provenance=Provenance(validity_status="desplazada"),
+    )
+    use_case, llm, _, _ = make_query([partial])
+    await use_case.execute(Query("¿Qué necesito?"))
+
+    context = json.loads(llm.generate.await_args.kwargs["prompt"])["context"]
+    assert context[0] == {
+        "source": 1,
+        "document": "Guía",
+        "page": 1,
+        "content": "Texto",
+        "vigencia": "desplazada",
+    }
 
 
 async def test_retrieves_top_five_and_passes_only_relevant_context() -> None:
