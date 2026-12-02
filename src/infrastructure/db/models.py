@@ -126,9 +126,15 @@ class MessageModel(Base):
             "AND output_tokens IS NULL AND latency_ms IS NULL)",
             name="metrics_only_for_assistant",
         ),
+        CheckConstraint(
+            "outcome IS NULL OR (role = 'assistant' AND outcome IN "
+            "('answered', 'no_information', 'out_of_scope', 'conversational'))",
+            name="outcome_known",
+        ),
         Index(
             "ix_messages_conversation_id_created_at", "conversation_id", "created_at"
         ),
+        Index("ix_messages_created_at", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -143,6 +149,8 @@ class MessageModel(Base):
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
     latency_ms: Mapped[int | None]
+    # NULL en las respuestas anteriores a la migración 0005.
+    outcome: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -150,11 +158,29 @@ class MessageModel(Base):
 
 class RatingModel(Base):
     __tablename__ = "ratings"
-    __table_args__ = (CheckConstraint("stars BETWEEN 1 AND 5", name="stars_range"),)
+    __table_args__ = (
+        CheckConstraint("stars BETWEEN 1 AND 5", name="stars_range"),
+        CheckConstraint(
+            "reason IS NULL OR reason IN ('incorrect', 'outdated', 'unanswered', "
+            "'confusing', 'missing_source')",
+            name="reason_known",
+        ),
+        CheckConstraint(
+            "comment IS NULL OR char_length(comment) BETWEEN 1 AND 500",
+            name="comment_length",
+        ),
+        CheckConstraint(
+            "comment IS NULL OR reason IS NOT NULL", name="comment_needs_reason"
+        ),
+        Index("ix_ratings_created_at", "created_at"),
+    )
     message_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("messages.id", ondelete="RESTRICT"), primary_key=True
     )
     stars: Mapped[int] = mapped_column(SmallInteger)
+    reason: Mapped[str | None] = mapped_column(Text)
+    comment: Mapped[str | None] = mapped_column(Text)
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

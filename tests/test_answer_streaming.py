@@ -99,7 +99,12 @@ async def test_stream_abstains_without_calling_provider_when_context_is_missing(
     events = [event async for event in use_case.stream(Query("Requisitos de licencia"))]
     assert events == [
         ABSTENTION_MESSAGE,
-        Answer(ABSTENTION_MESSAGE, input_tokens=0, output_tokens=0),
+        Answer(
+            ABSTENTION_MESSAGE,
+            input_tokens=0,
+            output_tokens=0,
+            outcome="no_information",
+        ),
     ]
     llm.stream.assert_not_called()
     llm.generate.assert_not_awaited()
@@ -112,7 +117,11 @@ async def test_stream_model_abstention_keeps_usage_but_has_no_references() -> No
     )
     events = [event async for event in use_case.stream(Query("Requisitos de licencia"))]
     assert events[-1] == Answer(
-        ABSTENTION_MESSAGE, model="model", input_tokens=20, output_tokens=8
+        ABSTENTION_MESSAGE,
+        model="model",
+        input_tokens=20,
+        output_tokens=8,
+        outcome="no_information",
     )
 
 

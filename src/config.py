@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     llm_max_output_tokens: int = Field(default=4096, ge=256, le=16000)
     retrieval_max_distance: float = Field(default=0.5, ge=0, le=2)
     retrieval_out_of_scope_distance: float = Field(default=0.65, ge=0, le=2)
+    # Clave del panel de calidad (GET /quality/summary). Sin ella el endpoint no existe.
+    quality_access_key: SecretStr | None = Field(default=None, min_length=16)
 
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
