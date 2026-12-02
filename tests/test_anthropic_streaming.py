@@ -169,17 +169,27 @@ async def test_failed_or_truncated_sdk_stream_has_no_final_generation(
         await llm.aclose()
 
 
-@pytest.mark.parametrize("status", [401, 429, 500])
+@pytest.mark.parametrize(
+    ("status", "error_type"),
+    [
+        (400, "invalid_request_error"),
+        (401, "authentication_error"),
+        (429, "rate_limit_error"),
+        (500, "api_error"),
+    ],
+)
 async def test_http_errors_are_translated_before_any_generation(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     status: int,
+    error_type: str,
 ) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             status,
             json={
                 "type": "error",
-                "error": {"type": "api_error", "message": "private detail"},
+                "error": {"type": error_type, "message": "private detail"},
             },
         )
 
@@ -191,10 +201,12 @@ async def test_http_errors_are_translated_before_any_generation(
     monkeypatch.setattr(anthropic, "AsyncAnthropic", Mock(return_value=client))
     llm = AnthropicLLM("test-key", "model")
     try:
-        with pytest.raises(LLMUnavailableError):
+        with caplog.at_level("WARNING"), pytest.raises(LLMUnavailableError):
             _ = [event async for event in llm.stream("system", "question")]
     finally:
         await llm.aclose()
+    assert f"HTTP {status}, {error_type}" in caplog.text
+    assert "private detail" not in caplog.text
 
 
 async def test_closing_generator_releases_sdk_response(

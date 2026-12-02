@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator
 
 import anthropic
@@ -5,6 +6,22 @@ import httpx2
 
 from src.domain.entities import Generation
 from src.domain.exceptions import LLMUnavailableError
+
+logger = logging.getLogger(__name__)
+
+
+def _unavailable(error: Exception) -> LLMUnavailableError:
+    """Registra la causa para distinguir en los logs sin crédito, clave o caída."""
+    if isinstance(error, anthropic.APIStatusError):
+        logger.warning(
+            "Anthropic no disponible: %s (HTTP %s, %s)",
+            type(error).__name__,
+            error.status_code,
+            error.type or "sin tipo",
+        )
+    else:
+        logger.warning("Anthropic no disponible: %s", type(error).__name__)
+    return LLMUnavailableError()
 
 
 class AnthropicLLM:
@@ -54,7 +71,7 @@ class AnthropicLLM:
                 )
             yield generation
         except (anthropic.APIError, httpx2.TransportError) as error:
-            raise LLMUnavailableError() from error
+            raise _unavailable(error) from error
 
     async def generate(self, system: str, prompt: str) -> Generation:
         try:
@@ -66,7 +83,7 @@ class AnthropicLLM:
                 output_config={"effort": "low"},
             )
         except (anthropic.APIError, httpx2.TransportError) as error:
-            raise LLMUnavailableError() from error
+            raise _unavailable(error) from error
 
         return Generation(
             text="".join(b.text for b in response.content if b.type == "text"),

@@ -342,6 +342,28 @@ def test_provider_errors_return_503_without_persisting_turn(
     repository.save_exchange.assert_not_awaited()
 
 
+def test_unavailable_provider_is_logged_with_its_cause_but_not_the_question(
+    monkeypatch: MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    use_case, _, embedder, _, _ = _rag()
+    try:
+        raise EmbeddingUnavailableError() from PermissionError("private detail")
+    except EmbeddingUnavailableError as error:
+        embedder.embed_query.side_effect = error
+    with _client(monkeypatch, use_case) as client, caplog.at_level("WARNING"):
+        response = client.post("/query", json={"question": "Pregunta privada"})
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "El asistente no está disponible. Intenta en unos minutos."
+    }
+    assert (
+        "EmbeddingUnavailableError en POST /query (causa: PermissionError)"
+        in caplog.text
+    )
+    assert "private detail" not in caplog.text
+    assert "Pregunta privada" not in caplog.text
+
+
 def test_unknown_conversation_is_404_before_rag(monkeypatch: MonkeyPatch) -> None:
     use_case, llm, embedder, _, repository = _rag()
     with _client(monkeypatch, use_case) as client:

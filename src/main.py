@@ -1,4 +1,5 @@
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -33,6 +34,8 @@ from src.interfaces.routers import (
     query,
     ratings,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class _AsciiJSONResponse(JSONResponse):
@@ -146,7 +149,16 @@ def create_application() -> FastAPI:
     @application.exception_handler(ConversationUnavailableError)
     @application.exception_handler(RatingUnavailableError)
     @application.exception_handler(QualityUnavailableError)
-    async def service_unavailable(_: Request, __: Exception) -> JSONResponse:
+    async def service_unavailable(request: Request, error: Exception) -> JSONResponse:
+        # Solo tipos: los mensajes de la causa pueden incluir SQL o datos del usuario.
+        cause = error.__cause__
+        logger.warning(
+            "%s en %s %s (causa: %s)",
+            type(error).__name__,
+            request.method,
+            request.url.path,
+            type(cause).__name__ if cause is not None else "ninguna",
+        )
         return JSONResponse(
             status_code=503,
             content={

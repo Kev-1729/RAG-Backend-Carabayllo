@@ -92,6 +92,13 @@ En una conversación de prueba, comprobar:
 - El proxy entrega a la API la IP del cliente prevista. Comprobar los límites en
   un entorno de prueba sin agotar el cupo de usuarios reales.
 
+Cada respuesta 503 deja en el log un aviso con la excepción, el método, la ruta y
+el tipo de la causa, sin su mensaje ni el texto de la consulta. Al traducir sus
+errores, el adaptador de Anthropic registra el estado HTTP y el tipo de error del
+proveedor (por ejemplo `authentication_error`, `billing_error` u
+`overloaded_error`), y el de Voyage, el tipo de error y el estado HTTP. Así se
+distingue una clave inválida o sin crédito de una caída del servicio.
+
 Separar en el registro de validación lo comprobado en CI con datos desechables,
 lo probado en Supabase y lo generado con proveedores reales. No registrar tokens
 de conversación, cabeceras de autorización, secretos ni texto completo de consultas
