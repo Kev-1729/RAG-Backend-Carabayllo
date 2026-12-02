@@ -99,11 +99,20 @@ class DocumentCatalog(Protocol):
 class DocumentRepository(Protocol):
     async def exists(self, sha256: str) -> bool: ...
 
+    async def can_supersede(self, document_id: UUID) -> bool:
+        """Indica si la versión existe y sigue vigente, sin bloquearla.
+
+        Es una comprobación previa y barata; `save` vuelve a verificarlo con bloqueo.
+        """
+        ...
+
     async def save(
         self, document: Document, chunks: list[Chunk], *, supersedes: UUID | None = None
     ) -> None:
         """Guarda documento y chunks, y reemplaza la versión indicada atómicamente.
 
         El destino debe existir y estar vigente. Nunca elimina versiones anteriores.
+        Si otro proceso guardó el mismo contenido sin reemplazo, lanza
+        DuplicateDocumentError.
         """
         ...

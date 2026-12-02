@@ -2,23 +2,11 @@ from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import (
-    InterfaceError,
-    OperationalError,
-    TimeoutError as SqlAlchemyTimeoutError,
-)
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.exceptions import RatingAlreadyExistsError, RatingUnavailableError
+from src.infrastructure.db.errors import DATABASE_UNAVAILABLE
 from src.infrastructure.db.models import MessageModel, RatingModel
-
-_UNAVAILABLE = (
-    OperationalError,
-    InterfaceError,
-    SqlAlchemyTimeoutError,
-    OSError,
-    TimeoutError,
-)
 
 
 class SqlAlchemyRatingRepository:
@@ -37,7 +25,7 @@ class SqlAlchemyRatingRepository:
                 if role is not None and not isinstance(role, str):
                     raise TypeError("Expected a string message role or None")
                 return role
-        except _UNAVAILABLE as error:
+        except DATABASE_UNAVAILABLE as error:
             raise RatingUnavailableError() from error
 
     async def save_feedback(
@@ -52,7 +40,7 @@ class SqlAlchemyRatingRepository:
         try:
             async with self._session_factory() as session, session.begin():
                 return await session.scalar(statement) is not None
-        except _UNAVAILABLE as error:
+        except DATABASE_UNAVAILABLE as error:
             raise RatingUnavailableError() from error
 
     async def save(self, message_id: UUID, stars: int) -> None:
@@ -66,5 +54,5 @@ class SqlAlchemyRatingRepository:
             async with self._session_factory() as session, session.begin():
                 if await session.scalar(statement) is None:
                     raise RatingAlreadyExistsError()
-        except _UNAVAILABLE as error:
+        except DATABASE_UNAVAILABLE as error:
             raise RatingUnavailableError() from error

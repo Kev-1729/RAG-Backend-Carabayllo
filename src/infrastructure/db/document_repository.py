@@ -6,9 +6,23 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from src.domain.entities import CatalogDocument, Chunk, Document
-from src.domain.exceptions import DocumentReplacementError
+from src.domain.exceptions import (
+    DocumentReplacementError,
+    DocumentStoreUnavailableError,
+    DuplicateDocumentError,
+)
+from src.infrastructure.db.errors import DATABASE_UNAVAILABLE
 from src.infrastructure.db.models import ChunkModel, DocumentModel
 from src.infrastructure.db.provenance import PROVENANCE_COLUMNS, provenance_from_row
+
+SHA256_CONSTRAINT = "uq_documents_sha256"
+
+
+def _violates(error: IntegrityError, constraint: str) -> bool:
+    # asyncpg expone el nombre en la causa del error del driver; si no, el mensaje.
+    driver_error = getattr(error.orig, "__cause__", None)
+    name = getattr(driver_error, "constraint_name", None)
+    return name == constraint or (name is None and constraint in str(error.orig))
 
 
 def _provenance_columns(document: Document) -> dict[str, object]:
@@ -45,17 +59,37 @@ class SqlAlchemyDocumentRepository:
                     document.norm_number.icontains(search, autoescape=True),
                 )
             )
-        async with self._session_factory() as session:
-            result = await session.execute(statement)
-            return [
-                CatalogDocument(row.title, provenance_from_row(row)) for row in result
-            ]
+        try:
+            async with self._session_factory() as session:
+                result = await session.execute(statement)
+                return [
+                    CatalogDocument(row.title, provenance_from_row(row))
+                    for row in result
+                ]
+        except DATABASE_UNAVAILABLE as error:
+            raise DocumentStoreUnavailableError() from error
 
     async def exists(self, sha256: str) -> bool:
-        async with self._session_factory() as session:
-            found = await session.scalar(
-                select(DocumentModel.id).where(DocumentModel.sha256 == sha256)
-            )
+        try:
+            async with self._session_factory() as session:
+                found = await session.scalar(
+                    select(DocumentModel.id).where(DocumentModel.sha256 == sha256)
+                )
+        except DATABASE_UNAVAILABLE as error:
+            raise DocumentStoreUnavailableError() from error
+        return found is not None
+
+    async def can_supersede(self, document_id: UUID) -> bool:
+        try:
+            async with self._session_factory() as session:
+                found = await session.scalar(
+                    select(DocumentModel.id).where(
+                        DocumentModel.id == document_id,
+                        DocumentModel.superseded_by_id.is_(None),
+                    )
+                )
+        except DATABASE_UNAVAILABLE as error:
+            raise DocumentStoreUnavailableError() from error
         return found is not None
 
     async def save(
@@ -64,11 +98,15 @@ class SqlAlchemyDocumentRepository:
         try:
             await self._save(document, chunks, supersedes)
         except IntegrityError as error:
-            if supersedes is None:
-                raise
-            raise DocumentReplacementError(
-                "no se pudo guardar el reemplazo; se conservó la versión anterior"
-            ) from error
+            if supersedes is not None:
+                raise DocumentReplacementError(
+                    "no se pudo guardar el reemplazo; se conservó la versión anterior"
+                ) from error
+            if _violates(error, SHA256_CONSTRAINT):
+                raise DuplicateDocumentError() from error
+            raise
+        except DATABASE_UNAVAILABLE as error:
+            raise DocumentStoreUnavailableError() from error
 
     async def _save(
         self, document: Document, chunks: list[Chunk], supersedes: UUID | None

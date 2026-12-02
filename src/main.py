@@ -15,6 +15,7 @@ from src.container.answer import answer_services
 from src.domain.exceptions import (
     ConversationNotFoundError,
     ConversationUnavailableError,
+    DocumentStoreUnavailableError,
     EmbeddingUnavailableError,
     InvalidRatingError,
     LLMUnavailableError,
@@ -149,6 +150,7 @@ def create_application() -> FastAPI:
     @application.exception_handler(ConversationUnavailableError)
     @application.exception_handler(RatingUnavailableError)
     @application.exception_handler(QualityUnavailableError)
+    @application.exception_handler(DocumentStoreUnavailableError)
     async def service_unavailable(request: Request, error: Exception) -> JSONResponse:
         # Solo tipos: los mensajes de la causa pueden incluir SQL o datos del usuario.
         cause = error.__cause__
