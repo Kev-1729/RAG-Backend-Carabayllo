@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from src.application.answer.answer_query import AnswerQuery
 from src.application.answer.conversation_query import ConversationQuery
+from src.application.answer.quality_summary import GetQualitySummary
 from src.application.answer.submit_rating import SubmitRating
 from src.config import get_settings
 from src.domain.ports import RequestLimiter
@@ -13,6 +14,7 @@ from src.infrastructure.db.conversation_repository import (
 )
 from src.infrastructure.db.database import create_engine, create_session_factory
 from src.infrastructure.db.models import EMBEDDING_DIMENSION
+from src.infrastructure.db.quality_report import SqlAlchemyQualityReport
 from src.infrastructure.db.rating_repository import SqlAlchemyRatingRepository
 from src.infrastructure.db.request_limiter import SqlAlchemyRequestLimiter
 from src.infrastructure.embeddings.voyage_embedder import VoyageEmbedder
@@ -24,6 +26,7 @@ class AnswerServices:
     conversation_query: ConversationQuery
     submit_rating: SubmitRating
     request_limiter: RequestLimiter
+    quality_summary: GetQualitySummary | None = None
 
 
 @asynccontextmanager
@@ -56,4 +59,5 @@ async def answer_services() -> AsyncIterator[AnswerServices]:
             ),
             SubmitRating(SqlAlchemyRatingRepository(session_factory)),
             SqlAlchemyRequestLimiter(session_factory),
+            GetQualitySummary(SqlAlchemyQualityReport(session_factory)),
         )

@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import (
     InterfaceError,
@@ -37,6 +37,21 @@ class SqlAlchemyRatingRepository:
                 if role is not None and not isinstance(role, str):
                     raise TypeError("Expected a string message role or None")
                 return role
+        except _UNAVAILABLE as error:
+            raise RatingUnavailableError() from error
+
+    async def save_feedback(
+        self, message_id: UUID, reason: str, comment: str | None
+    ) -> bool:
+        statement = (
+            update(RatingModel)
+            .where(RatingModel.message_id == message_id)
+            .values(reason=reason, comment=comment, feedback_at=func.now())
+            .returning(RatingModel.message_id)
+        )
+        try:
+            async with self._session_factory() as session, session.begin():
+                return await session.scalar(statement) is not None
         except _UNAVAILABLE as error:
             raise RatingUnavailableError() from error
 

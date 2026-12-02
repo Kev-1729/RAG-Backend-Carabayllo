@@ -30,6 +30,14 @@ class RatingAlreadyExistsError(Exception):
     """El mensaje ya tiene una calificación."""
 
 
+class RatingNotFoundError(Exception):
+    """La respuesta todavía no tiene calificación a la que agregar un motivo."""
+
+
+class QualityUnavailableError(Exception):
+    """No se pudo calcular el resumen de calidad."""
+
+
 class RatingUnavailableError(Exception):
     """El almacenamiento de calificaciones no está disponible."""
 
