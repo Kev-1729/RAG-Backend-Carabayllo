@@ -1,4 +1,5 @@
 import json
+from collections.abc import AsyncIterator
 from datetime import date
 from unittest.mock import AsyncMock
 from uuid import UUID
@@ -215,6 +216,72 @@ async def test_llm_abstention_has_no_sources() -> None:
     assert await use_case.execute(Query("pregunta ajena")) == Answer(
         ABSTENTION_MESSAGE, outcome="no_information"
     )
+
+
+@pytest.mark.parametrize(
+    ("variant", "canonical", "outcome"),
+    [
+        (ABSTENTION_MESSAGE.rstrip("."), ABSTENTION_MESSAGE, "no_information"),
+        (f"{ABSTENTION_MESSAGE} [1]", ABSTENTION_MESSAGE, "no_information"),
+        (ABSTENTION_MESSAGE[:-1] + " [1][2].", ABSTENTION_MESSAGE, "no_information"),
+        (ABSTENTION_MESSAGE.replace(" ", "  \n"), ABSTENTION_MESSAGE, "no_information"),
+        (ABSTENTION_MESSAGE.upper(), ABSTENTION_MESSAGE, "no_information"),
+        (
+            ABSTENTION_MESSAGE.replace("encontré", "encontre"),
+            ABSTENTION_MESSAGE,
+            "no_information",
+        ),
+        (f"{OUT_OF_SCOPE_MESSAGE[:-1]}!", OUT_OF_SCOPE_MESSAGE, "out_of_scope"),
+        (f"{OUT_OF_SCOPE_MESSAGE} [1, 2]", OUT_OF_SCOPE_MESSAGE, "out_of_scope"),
+    ],
+)
+async def test_abstention_variants_return_the_canonical_message(
+    variant: str, canonical: str, outcome: str
+) -> None:
+    use_case, llm, _, _ = make_query([chunk()])
+    llm.generate.return_value = Generation(variant, "model", 10, 5)
+    answer = await use_case.execute(Query("pregunta"))
+    assert answer.text == canonical
+    assert answer.outcome == outcome
+    assert answer.sources == ()
+    assert answer.references == ()
+    assert (answer.input_tokens, answer.output_tokens) == (10, 5)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"Según la ordenanza [1], el trámite es presencial. {ABSTENTION_MESSAGE}",
+        f"{ABSTENTION_MESSAGE} Sin embargo, el formulario está en la página [1].",
+        "No encontré información suficiente.",
+    ],
+)
+async def test_answers_that_only_mention_the_abstention_are_answered(
+    text: str,
+) -> None:
+    use_case, llm, _, _ = make_query([chunk()])
+    llm.generate.return_value = Generation(text)
+    answer = await use_case.execute(Query("pregunta"))
+    assert answer.outcome == "answered"
+    assert answer.text == text
+    assert answer.sources != ()
+
+
+async def test_streamed_abstention_variant_returns_the_canonical_message() -> None:
+    use_case, llm, _, _ = make_query([chunk()])
+    variant = f"{ABSTENTION_MESSAGE} [1]"
+
+    async def stream(system: str, prompt: str) -> AsyncIterator[str | Generation]:
+        yield variant
+        yield Generation(variant)
+
+    llm.stream = stream
+    events = [event async for event in use_case.stream(Query("pregunta"))]
+    final = events[-1]
+    assert isinstance(final, Answer)
+    assert final.text == ABSTENTION_MESSAGE
+    assert final.outcome == "no_information"
+    assert final.sources == ()
 
 
 @pytest.mark.parametrize("abstains", [False, True])
