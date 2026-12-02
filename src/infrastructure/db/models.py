@@ -1,10 +1,11 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CHAR,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -46,6 +47,10 @@ class DocumentModel(Base):
     __table_args__ = (
         CheckConstraint("page_count > 0", name="page_count_positive"),
         CheckConstraint("superseded_by_id <> id", name="not_superseded_by_itself"),
+        CheckConstraint(
+            "validity_status IN ('vigente', 'no_verificado', 'desplazada', 'derogada')",
+            name="validity_status_known",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -61,6 +66,15 @@ class DocumentModel(Base):
     superseded_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("documents.id", ondelete="RESTRICT")
     )
+    source_url: Mapped[str | None] = mapped_column(Text)
+    issuing_entity: Mapped[str | None] = mapped_column(Text)
+    norm_type: Mapped[str | None] = mapped_column(Text)
+    norm_number: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[date | None] = mapped_column(Date)
+    retrieved_at: Mapped[date | None] = mapped_column(Date)
+    validity_status: Mapped[str | None] = mapped_column(Text)
+    treatment: Mapped[str | None] = mapped_column(Text)
+    original_sha256: Mapped[str | None] = mapped_column(CHAR(64))
 
 
 class ChunkModel(Base):

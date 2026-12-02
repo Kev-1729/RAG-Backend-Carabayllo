@@ -14,6 +14,7 @@ from src.domain.entities import (
     AnswerReference,
     AnswerSource,
     Generation,
+    Provenance,
     Query,
     RetrievedChunk,
 )
@@ -57,6 +58,13 @@ def make_query(
     retriever = AsyncMock(spec=ChunkRetriever)
     retriever.search_similar.return_value = matches
     return AnswerQuery(llm, embedder, retriever, max_distance), llm, embedder, retriever
+
+
+async def test_truncated_generation_is_not_delivered_as_a_complete_answer() -> None:
+    use_case, llm, _, _ = make_query([chunk()])
+    llm.generate.return_value = Generation("Presenta los requisitos", truncated=True)
+    with pytest.raises(LLMUnavailableError):
+        await use_case.execute(Query("¿Qué necesito?"))
 
 
 async def test_retrieves_top_five_and_passes_only_relevant_context() -> None:
@@ -296,3 +304,22 @@ async def test_model_out_of_scope_reply_has_no_sources_and_keeps_usage() -> None
         150,
         30,
     )
+
+
+async def test_sources_carry_the_provenance_of_the_retrieved_document() -> None:
+    provenance = Provenance(norm_number="519-MDC", validity_status="vigente")
+    retrieved = RetrievedChunk(
+        DOCUMENT_ID,
+        "Arbitrios",
+        "519.pdf",
+        1,
+        "Tasas",
+        0.1,
+        chunk_id=UUID(int=99),
+        provenance=provenance,
+    )
+    use_case, _, _, _ = make_query([retrieved])
+
+    answer = await use_case.execute(Query("¿Cuánto es el arbitrio?"))
+
+    assert answer.sources[0].provenance == provenance

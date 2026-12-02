@@ -21,6 +21,7 @@ from src.infrastructure.db.models import (
     MessageModel,
     MessageReferenceModel,
 )
+from src.infrastructure.db.provenance import PROVENANCE_COLUMNS, provenance_from_row
 
 _UNAVAILABLE = (
     OperationalError,
@@ -90,6 +91,7 @@ class SqlAlchemyConversationRepository:
                 DocumentModel.title,
                 DocumentModel.file_name,
                 ChunkModel.page,
+                *PROVENANCE_COLUMNS,
             )
             .join(ChunkModel, ChunkModel.id == MessageReferenceModel.chunk_id)
             .join(DocumentModel, DocumentModel.id == ChunkModel.document_id)
@@ -98,13 +100,18 @@ class SqlAlchemyConversationRepository:
         )
         grouped: dict[UUID, list[AnswerSource]] = {}
         seen: set[tuple[UUID, UUID, int]] = set()
-        for message_id, document_id, title, file_name, page in rows.all():
-            key = (message_id, document_id, page)
+        for row in rows.all():
+            key = (row.message_id, row.id, row.page)
             if key in seen:
                 continue
             seen.add(key)
-            grouped.setdefault(message_id, []).append(
-                AnswerSource(document_id, title or file_name, page)
+            grouped.setdefault(row.message_id, []).append(
+                AnswerSource(
+                    row.id,
+                    row.title or row.file_name,
+                    row.page,
+                    provenance_from_row(row),
+                )
             )
         return {message_id: tuple(items) for message_id, items in grouped.items()}
 

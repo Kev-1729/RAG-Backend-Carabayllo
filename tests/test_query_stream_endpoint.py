@@ -57,7 +57,9 @@ def test_stream_returns_text_then_saved_answer(monkeypatch: pytest.MonkeyPatch) 
         name, final = events[2]
         assert name == "complete"
         assert final["answer"] == first + second
-        assert final["sources"] == [{"document": "Licencias", "page": 2}]
+        assert final["sources"] == [
+            {"document": "Licencias", "page": 2, "provenance": None}
+        ]
         history = client.get(
             f"/conversations/{final['conversation_id']}",
             headers=token_headers(str(final["conversation_id"])),

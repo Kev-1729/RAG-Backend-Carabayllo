@@ -6,7 +6,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from src.domain.entities import Answer, AnswerReference, AnswerSource
+from src.domain.entities import Answer, AnswerReference, AnswerSource, Provenance
 from src.domain.exceptions import (
     ConversationNotFoundError,
     ConversationUnavailableError,
@@ -59,6 +59,32 @@ async def test_history_without_sources_does_not_query_references() -> None:
     assert result[0].sources == ()
 
 
+PROVENANCE_FIELDS = (
+    "source_url",
+    "issuing_entity",
+    "norm_type",
+    "norm_number",
+    "published_at",
+    "retrieved_at",
+    "validity_status",
+    "treatment",
+    "original_sha256",
+)
+
+
+def reference(
+    message: int, document: UUID, title: str, file_name: str, page: int, **values: str
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        message_id=UUID(int=message),
+        id=document,
+        title=title,
+        file_name=file_name,
+        page=page,
+        **{**dict.fromkeys(PROVENANCE_FIELDS), **values},
+    )
+
+
 async def test_history_sources_follow_answer_numbering_without_duplicates() -> None:
     repo, session = repository()
     session.get.return_value = object()
@@ -72,10 +98,18 @@ async def test_history_sources_follow_answer_numbering_without_duplicates() -> N
     session.execute.return_value = Mock(
         all=Mock(
             return_value=[
-                (UUID(int=11), doc_a, "Licencias", "licencias.pdf", 2),
-                (UUID(int=11), doc_a, "Licencias", "licencias.pdf", 2),
-                (UUID(int=11), doc_b, "", "tributos.pdf", 5),
-                (UUID(int=11), doc_a, "Licencias", "licencias.pdf", 3),
+                reference(11, doc_a, "Licencias", "licencias.pdf", 2),
+                reference(11, doc_a, "Licencias", "licencias.pdf", 2),
+                reference(11, doc_b, "", "tributos.pdf", 5),
+                reference(
+                    11,
+                    doc_a,
+                    "Licencias",
+                    "licencias.pdf",
+                    3,
+                    source_url="https://example.org/licencias.pdf",
+                    validity_status="vigente",
+                ),
             ]
         )
     )
@@ -87,7 +121,15 @@ async def test_history_sources_follow_answer_numbering_without_duplicates() -> N
     assert assistant.sources == (
         AnswerSource(doc_a, "Licencias", 2),
         AnswerSource(doc_b, "tributos.pdf", 5),
-        AnswerSource(doc_a, "Licencias", 3),
+        AnswerSource(
+            doc_a,
+            "Licencias",
+            3,
+            Provenance(
+                source_url="https://example.org/licencias.pdf",
+                validity_status="vigente",
+            ),
+        ),
     )
     statement = session.execute.await_args.args[0].compile(dialect=postgresql.dialect())
     assert "ORDER BY message_references.message_id, message_references.rank" in str(

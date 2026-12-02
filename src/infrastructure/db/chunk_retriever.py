@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.domain.entities import RetrievedChunk
 from src.domain.exceptions import RetrievalUnavailableError
 from src.infrastructure.db.models import ChunkModel, DocumentModel
+from src.infrastructure.db.provenance import PROVENANCE_COLUMNS, provenance_from_row
 
 
 class SqlAlchemyChunkRetriever:
@@ -31,6 +32,7 @@ class SqlAlchemyChunkRetriever:
                 ChunkModel.page,
                 ChunkModel.content,
                 distance.label("distance"),
+                *PROVENANCE_COLUMNS,
             )
             .join(DocumentModel, ChunkModel.document_id == DocumentModel.id)
             .where(DocumentModel.superseded_by_id.is_(None))
@@ -49,6 +51,7 @@ class SqlAlchemyChunkRetriever:
                         page=row.page,
                         content=row.content,
                         distance=float(row.distance),
+                        provenance=provenance_from_row(row),
                     )
                     for row in result
                 ]

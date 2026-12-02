@@ -52,3 +52,7 @@ class InvalidChunkingError(Exception):
 
 class DocumentReplacementError(Exception):
     """El documento solicitado no permite este reemplazo."""
+
+
+class InvalidManifestError(Exception):
+    """El manifiesto de procedencia no se puede interpretar."""

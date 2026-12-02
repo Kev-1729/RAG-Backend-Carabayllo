@@ -13,7 +13,7 @@ despliegue. No hay publicación de imágenes ni despliegue automático configura
 
 ## Mantenimiento del job de CI
 
-El job `container` espera la revisión `0003` y ocho tablas con RLS, incluida
+El job `container` espera la revisión `0004` y ocho tablas con RLS, incluida
 `alembic_version`. Al añadir una migración, revisar ambas expectativas y actualizar
 las que cambien en el mismo PR. Estos valores hacen fallar CI si el esquema no
 coincide con el esperado.

@@ -83,6 +83,8 @@ class AnswerQuery:
         if not relevant:
             return Answer(text=fallback, input_tokens=0, output_tokens=0)
         generation = await self._llm.generate(system=SYSTEM_PROMPT, prompt=prompt)
+        if generation.truncated:
+            raise LLMUnavailableError()
         return self._answer(generation, relevant, sources)
 
     async def stream(
@@ -148,6 +150,7 @@ class AnswerQuery:
                         document_id=chunk.document_id,
                         document=chunk.title or chunk.file_name,
                         page=chunk.page,
+                        provenance=chunk.provenance,
                     )
                 )
                 source_numbers[key] = len(sources)

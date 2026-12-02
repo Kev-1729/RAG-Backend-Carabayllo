@@ -12,6 +12,7 @@ async def test_adapter_returns_actual_model_and_provider_usage(
 ) -> None:
     response = SimpleNamespace(
         model="actual-model-version",
+        stop_reason="end_turn",
         usage=SimpleNamespace(input_tokens=321, output_tokens=45),
         content=[
             SimpleNamespace(type="thinking"),
@@ -38,6 +39,7 @@ async def test_configured_output_cap_is_sent_to_the_provider(
     response = SimpleNamespace(
         content=[SimpleNamespace(type="text", text="Uno")],
         model="actual-model-version",
+        stop_reason="end_turn",
         usage=SimpleNamespace(input_tokens=1, output_tokens=1),
     )
     create = AsyncMock(return_value=response)
@@ -51,6 +53,31 @@ async def test_configured_output_cap_is_sent_to_the_provider(
 
     assert create.await_args is not None
     assert create.await_args.kwargs["max_tokens"] == 1500
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "truncated"),
+    [("end_turn", False), ("stop_sequence", False), ("max_tokens", True)],
+)
+async def test_generation_is_marked_truncated_when_the_provider_cut_it(
+    monkeypatch: pytest.MonkeyPatch, stop_reason: str, truncated: bool
+) -> None:
+    response = SimpleNamespace(
+        content=[SimpleNamespace(type="text", text="Uno")],
+        model="actual-model-version",
+        stop_reason=stop_reason,
+        usage=SimpleNamespace(input_tokens=1, output_tokens=1),
+    )
+    create = AsyncMock(return_value=response)
+    client = SimpleNamespace(messages=SimpleNamespace(create=create))
+    monkeypatch.setattr(
+        anthropic_llm.anthropic, "AsyncAnthropic", Mock(return_value=client)
+    )
+    llm = anthropic_llm.AnthropicLLM("test-key", "model")
+
+    result = await llm.generate("system", "question")
+
+    assert result.truncated is truncated
 
 
 @pytest.mark.parametrize("value", [0, -1])

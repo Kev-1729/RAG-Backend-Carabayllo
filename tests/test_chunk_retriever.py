@@ -1,3 +1,4 @@
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
@@ -12,12 +13,25 @@ from sqlalchemy.exc import (
 )
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.domain.entities import RetrievedChunk
+from src.domain.entities import Provenance, RetrievedChunk
 from src.domain.exceptions import RetrievalUnavailableError
 from src.domain.ports import ChunkRetriever
 from src.infrastructure.db.chunk_retriever import SqlAlchemyChunkRetriever
 
 EMBEDDING = (1.0,) + (0.0,) * 1023
+NO_PROVENANCE = dict.fromkeys(
+    (
+        "source_url",
+        "issuing_entity",
+        "norm_type",
+        "norm_number",
+        "published_at",
+        "retrieved_at",
+        "validity_status",
+        "treatment",
+        "original_sha256",
+    )
+)
 
 
 def make_retriever() -> tuple[ChunkRetriever, MagicMock, AsyncMock]:
@@ -64,6 +78,7 @@ async def test_search_maps_rows_to_domain_results_in_returned_order() -> None:
             page=page,
             content=content,
             distance=distance,
+            **NO_PROVENANCE,
         )
         for page, content, distance in [(3, "Requisitos", 0.1), (1, "Trámite", 0.3)]
     ]
@@ -143,3 +158,41 @@ async def test_programming_errors_are_not_masked_as_unavailability() -> None:
 
     with pytest.raises(ProgrammingError):
         await retriever.search_similar(EMBEDDING)
+
+
+async def test_search_returns_the_provenance_stored_with_the_document() -> None:
+    retriever, _, session = make_retriever()
+    row = SimpleNamespace(
+        chunk_id=UUID(int=99),
+        document_id=UUID(int=1),
+        title="Arbitrios 2026",
+        file_name="519.pdf",
+        page=1,
+        content="Tasas",
+        distance=0.2,
+        **{
+            **NO_PROVENANCE,
+            "source_url": "https://example.org/519.pdf",
+            "norm_number": "519-MDC",
+            "published_at": date(2025, 12, 30),
+            "validity_status": "vigente",
+        },
+    )
+    session.execute.return_value = [row]
+
+    [result] = await retriever.search_similar(EMBEDDING)
+
+    assert result.provenance == Provenance(
+        source_url="https://example.org/519.pdf",
+        norm_number="519-MDC",
+        published_at=date(2025, 12, 30),
+        validity_status="vigente",
+    )
+
+
+async def test_search_selects_the_provenance_columns() -> None:
+    retriever, _, session = make_retriever()
+    await retriever.search_similar(EMBEDDING)
+    sql = str(session.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
+    for column in ("source_url", "norm_number", "validity_status", "original_sha256"):
+        assert f"documents.{column}" in sql

@@ -1,3 +1,4 @@
+from dataclasses import asdict
 from uuid import UUID
 
 from sqlalchemy import select
@@ -7,6 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from src.domain.entities import Chunk, Document
 from src.domain.exceptions import DocumentReplacementError
 from src.infrastructure.db.models import ChunkModel, DocumentModel
+
+
+def _provenance_columns(document: Document) -> dict[str, object]:
+    return asdict(document.provenance) if document.provenance is not None else {}
 
 
 class SqlAlchemyDocumentRepository:
@@ -54,6 +59,7 @@ class SqlAlchemyDocumentRepository:
                 file_name=document.file_name,
                 sha256=document.sha256,
                 page_count=document.page_count,
+                **_provenance_columns(document),
             )
             session.add(model)
             await session.flush()

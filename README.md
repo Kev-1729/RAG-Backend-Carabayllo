@@ -287,7 +287,22 @@ Toda respuesta exitosa incluye `answer`, `sources`, `conversation_id` y `message
 ```json
 {
   "answer": "Presenta el formulario indicado [1].",
-  "sources": [{"document": "Licencias", "page": 2}],
+  "sources": [
+    {
+      "document": "Ordenanza de ejemplo",
+      "page": 2,
+      "provenance": {
+        "source_url": "https://example.org/ordenanza.pdf",
+        "issuing_entity": "Municipalidad Distrital de Carabayllo",
+        "norm_type": "Ordenanza municipal",
+        "norm_number": "000-2026-MDC",
+        "published_at": "2026-01-15",
+        "retrieved_at": "2026-11-29",
+        "validity_status": "vigente",
+        "treatment": "copiado sin cambios"
+      }
+    }
+  ],
   "conversation_id": "e35e2d73-9f02-4a35-9cba-7febdc995238",
   "message_id": "7a1c6d84-3741-4f8b-9b27-c7a4d0e03a25",
   "conversation_token": "UUID.firma"
@@ -295,6 +310,8 @@ Toda respuesta exitosa incluye `answer`, `sources`, `conversation_id` y `message
 ```
 
 Las fuentes describen el contexto enviado al modelo y se deduplican por identificador de documento y página inicial. El número `[1]` corresponde al primer elemento de `sources`; `page` indica dónde empieza el fragmento. La lista no certifica que el modelo haya utilizado todos los fragmentos ni valida automáticamente cada afirmación.
+
+`provenance` indica el origen verificable del documento (URL oficial, entidad emisora, tipo y número de norma, fechas de publicación y de consulta, estado de vigencia y tratamiento aplicado al archivo). Es `null` si el documento se ingirió sin manifiesto, y cada campo desconocido es `null`. `validity_status` toma uno de estos valores: `vigente`, `no_verificado`, `desplazada` o `derogada`. El mismo campo aparece en el evento final del streaming y en el historial de una conversación.
 
 Sin fragmentos relevantes, se devuelve una respuesta fija en español con `sources: []`, sin llamar a Claude. Si el modelo considera insuficiente el contexto, se le indica devolver la misma abstención. Las preguntas vacías devuelven 422; la indisponibilidad de Voyage, de la búsqueda o de Claude devuelve 503 sin detalles internos.
 
@@ -522,7 +539,17 @@ python -m src.interfaces.cli.ingest "ruta/a/la/carpeta"
 
 Lee los PDF de la carpeta, extrae párrafos (pypdf en modo layout) y pide al LLM que los agrupe por significado. El modelo solo devuelve rangos JSON; el texto de cada chunk es el original. Un chunk puede abarcar varias páginas si pertenecen al mismo grupo semántico. `CHUNK_SIZE` limita grupos de varios párrafos; un párrafo individual no se corta. El campo `page` guarda la página del primer párrafo de cada fragmento, por lo que las referencias indican su página inicial y el contenido puede continuar en páginas posteriores. Los documentos largos se envían al modelo por ventanas consecutivas de unos 60 000 caracteres (los grupos no cruzan el borde de una ventana), para no superar el contexto del modelo. Luego Voyage genera los embeddings, calculados sobre el título del documento seguido del texto del fragmento para que conserve de qué trámite habla; lo que se guarda y se entrega a Claude es solo el texto del fragmento. Los vectores se guardan en `chunks`, junto al registro del documento en `documents`.
 
-El reporte indica, por archivo ingerido, cuántas páginas y fragmentos quedaron. Los documentos ya ingeridos se omiten (por su `sha256`). Un archivo ilegible, un PDF dañado o un agrupado inválido se reporta sin detener el resto. Si Voyage o el LLM no responden, el comando se detiene; al volver a correrlo se omiten los que ya estaban guardados.
+El reporte indica, por archivo ingerido, cuántas páginas y fragmentos quedaron. Los documentos ya ingeridos se omiten (por su `sha256`). Un archivo ilegible, un PDF dañado o un agrupado inválido se reporta sin detener el resto. Si Voyage no responde, ese archivo se reporta como fallido y la ingesta sigue con el siguiente. Si el LLM del chunking no responde, el comando se detiene; al volver a correrlo se omiten los documentos que ya estaban guardados.
+
+#### Procedencia de los documentos
+
+```bash
+python -m src.interfaces.cli.ingest "ruta/a/la/carpeta" --manifest "ruta/MANIFIESTO.csv"
+```
+
+Con `--manifest`, cada PDF se cruza con una fila del CSV por el SHA-256 del archivo (columna `sha256_final`), de modo que renombrar un archivo no rompe el vínculo. La fila aporta el título del documento y los campos de `documents` descritos en la migración 0004. Columnas que se leen: `titulo`, `tipo_norma`, `numero`, `entidad_emisora`, `url_origen`, `fecha_publicacion`, `fecha_consulta` (o `fecha_descarga` si falta), `vigente`, `tratamiento` y `sha256_original`. Las fechas van en formato `AAAA-MM-DD`; cualquier otro valor se guarda como desconocido. En `vigente`, `si` equivale a `vigente`; también se aceptan `no_verificado`, `desplazada` y `derogada`, y cualquier otro valor rechaza el manifiesto completo antes de ingerir.
+
+Los PDF que no aparecen en el manifiesto se ingieren sin procedencia y el reporte los lista en «Sin procedencia en el manifiesto». Los documentos ya guardados no se actualizan al volver a correr la ingesta: para añadir procedencia a un documento existente hay que reemplazarlo o vaciar las tablas en una base de desarrollo.
 
 Si cambias el chunking, el `sha256` no cambia: hay que vaciar `chunks` y `documents` en la base de desarrollo antes de reingerir.
 

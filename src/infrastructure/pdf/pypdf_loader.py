@@ -8,6 +8,8 @@ from src.domain.exceptions import InvalidDocumentError
 
 
 def _paragraphs_from_layout(text: str) -> tuple[str, ...]:
+    # PostgreSQL rechaza el carácter nulo; algunos PDF lo traen por glifos sin mapeo.
+    text = text.replace("\x00", "")
     return tuple(
         " ".join(block.split()) for block in re.split(r"\n\s*\n", text) if block.split()
     )
