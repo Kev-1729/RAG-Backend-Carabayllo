@@ -4,11 +4,14 @@ from uuid import UUID
 
 from src.domain.entities import (
     Answer,
+    CatalogDocument,
     ChatMessage,
     Chunk,
     Document,
     Generation,
     Page,
+    QualitySummary,
+    RatingReason,
     RetrievedChunk,
 )
 
@@ -29,6 +32,16 @@ class RatingRepository(Protocol):
     ) -> str | None: ...
 
     async def save(self, message_id: UUID, stars: int) -> None: ...
+
+    async def save_feedback(
+        self, message_id: UUID, reason: RatingReason, comment: str | None
+    ) -> bool:
+        """Agrega el motivo a la calificación; False si la respuesta no tiene una."""
+        ...
+
+
+class QualityReport(Protocol):
+    async def summary(self, days: int) -> QualitySummary: ...
 
 
 class ConversationRepository(Protocol):
@@ -75,6 +88,12 @@ class ChunkRetriever(Protocol):
         no indisponibilidad del servicio.
         """
         ...
+
+
+class DocumentCatalog(Protocol):
+    async def list_current(
+        self, offset: int, limit: int, search: str
+    ) -> list[CatalogDocument]: ...
 
 
 class DocumentRepository(Protocol):

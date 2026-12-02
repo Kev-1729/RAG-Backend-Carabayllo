@@ -14,12 +14,21 @@ from src.domain.exceptions import (
     InvalidRatingError,
     LLMUnavailableError,
     MessageNotFoundError,
+    QualityUnavailableError,
     RatingAlreadyExistsError,
+    RatingNotFoundError,
     RatingUnavailableError,
     RetrievalUnavailableError,
 )
 from src.interfaces.request_limits import RequestBodyLimit
-from src.interfaces.routers import conversations, health, query, ratings
+from src.interfaces.routers import (
+    conversations,
+    documents,
+    health,
+    quality,
+    query,
+    ratings,
+)
 
 
 @asynccontextmanager
@@ -28,12 +37,16 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.conversation_query = services.conversation_query
         application.state.submit_rating = services.submit_rating
         application.state.request_limiter = services.request_limiter
+        application.state.document_catalog = services.document_catalog
+        application.state.quality_summary = services.quality_summary
         try:
             yield
         finally:
             del application.state.conversation_query
             del application.state.submit_rating
             del application.state.request_limiter
+            del application.state.document_catalog
+            del application.state.quality_summary
 
 
 def create_application() -> FastAPI:
@@ -52,17 +65,20 @@ def create_application() -> FastAPI:
     )
     application.state.api_requests_per_minute = settings.api_requests_per_minute
     application.state.api_queries_per_minute = settings.api_queries_per_minute
+    application.state.quality_access_key = settings.quality_access_key
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.parsed_cors_origins,
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PATCH"],
         allow_headers=["*"],
     )
 
     application.include_router(health.router)
+    application.include_router(documents.router)
     application.include_router(query.router)
     application.include_router(conversations.router)
     application.include_router(ratings.router)
+    application.include_router(quality.router)
 
     @application.exception_handler(MessageNotFoundError)
     async def message_not_found(_: Request, __: MessageNotFoundError) -> JSONResponse:
@@ -86,6 +102,13 @@ def create_application() -> FastAPI:
             content={"detail": "Esta respuesta ya tiene una calificación."},
         )
 
+    @application.exception_handler(RatingNotFoundError)
+    async def rating_not_found(_: Request, __: RatingNotFoundError) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Primero califica la respuesta con estrellas."},
+        )
+
     @application.exception_handler(ConversationNotFoundError)
     async def conversation_not_found(
         _: Request, __: ConversationNotFoundError
@@ -99,6 +122,7 @@ def create_application() -> FastAPI:
     @application.exception_handler(RetrievalUnavailableError)
     @application.exception_handler(ConversationUnavailableError)
     @application.exception_handler(RatingUnavailableError)
+    @application.exception_handler(QualityUnavailableError)
     async def service_unavailable(_: Request, __: Exception) -> JSONResponse:
         return JSONResponse(
             status_code=503,

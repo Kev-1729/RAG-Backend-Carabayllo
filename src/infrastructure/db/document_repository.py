@@ -1,13 +1,14 @@
 from dataclasses import asdict
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.domain.entities import Chunk, Document
+from src.domain.entities import CatalogDocument, Chunk, Document
 from src.domain.exceptions import DocumentReplacementError
 from src.infrastructure.db.models import ChunkModel, DocumentModel
+from src.infrastructure.db.provenance import PROVENANCE_COLUMNS, provenance_from_row
 
 
 def _provenance_columns(document: Document) -> dict[str, object]:
@@ -17,6 +18,38 @@ def _provenance_columns(document: Document) -> dict[str, object]:
 class SqlAlchemyDocumentRepository:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
+
+    async def list_current(
+        self, offset: int, limit: int, search: str
+    ) -> list[CatalogDocument]:
+        document = DocumentModel
+        statement = (
+            select(document.title, *PROVENANCE_COLUMNS[:-1])
+            .where(
+                document.superseded_by_id.is_(None),
+                or_(
+                    document.validity_status.is_(None),
+                    document.validity_status.not_in(("desplazada", "derogada")),
+                ),
+            )
+            .order_by(document.title, document.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        if search:
+            statement = statement.where(
+                or_(
+                    document.title.icontains(search, autoescape=True),
+                    document.issuing_entity.icontains(search, autoescape=True),
+                    document.norm_type.icontains(search, autoescape=True),
+                    document.norm_number.icontains(search, autoescape=True),
+                )
+            )
+        async with self._session_factory() as session:
+            result = await session.execute(statement)
+            return [
+                CatalogDocument(row.title, provenance_from_row(row)) for row in result
+            ]
 
     async def exists(self, sha256: str) -> bool:
         async with self._session_factory() as session:

@@ -1,6 +1,8 @@
+import hashlib
 import json
 import re
 
+from src.application.ingest.checkpoints import ChunkingUsage, WindowCheckpoints
 from src.domain.entities import Page
 from src.domain.exceptions import InvalidChunkingError
 from src.domain.ports import LLM
@@ -23,7 +25,13 @@ _RANGE_LIST = re.compile(r"\[\s*(?:\[\s*\d+\s*,\s*\d+\s*\]\s*,?\s*)+\]")
 
 class SemanticChunker:
     def __init__(
-        self, llm: LLM, max_chars: int, window_chars: int = DEFAULT_WINDOW_CHARS
+        self,
+        llm: LLM,
+        max_chars: int,
+        window_chars: int = DEFAULT_WINDOW_CHARS,
+        *,
+        checkpoints: WindowCheckpoints | None = None,
+        model: str = "",
     ) -> None:
         if max_chars <= 0:
             raise ValueError("max_chars must be positive")
@@ -32,8 +40,16 @@ class SemanticChunker:
         self._llm = llm
         self._max_chars = max_chars
         self._window_chars = window_chars
+        self._checkpoints = checkpoints
+        self._model = model
 
-    async def split(self, pages: tuple[Page, ...]) -> list[tuple[int, str]]:
+    async def split(
+        self,
+        pages: tuple[Page, ...],
+        *,
+        document_sha256: str = "",
+        usage: ChunkingUsage | None = None,
+    ) -> list[tuple[int, str]]:
         numbered = [
             (page.number, paragraph) for page in pages for paragraph in page.paragraphs
         ]
@@ -43,7 +59,7 @@ class SemanticChunker:
         ranges: list[tuple[int, int]] = []
         for first, last in self._windows(numbered):
             window = numbered[first - 1 : last]
-            groups = await self._groups(len(window), window)
+            groups = await self._window_groups(window, document_sha256, first, usage)
             ranges.extend((start + first - 1, end + first - 1) for start, end in groups)
         pieces: list[tuple[int, str]] = []
         for start, end in ranges:
@@ -68,12 +84,37 @@ class SemanticChunker:
         windows.append((first, len(numbered)))
         return windows
 
-    async def _groups(
-        self, count: int, numbered: list[tuple[int, str]]
+    async def _window_groups(
+        self,
+        window: list[tuple[int, str]],
+        document_sha256: str,
+        first: int,
+        usage: ChunkingUsage | None,
     ) -> list[tuple[int, int]]:
-        prompt = _user_prompt(numbered)
+        prompt = _user_prompt(window)
+        if self._checkpoints is None:
+            return await self._groups(len(window), prompt, usage)
+        identity = json.dumps(
+            [document_sha256, first, self._model, SYSTEM_PROMPT, prompt]
+        )
+        key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        cached = self._checkpoints.read(key)
+        if cached is not None:
+            ranges = _ranges_from_json(cached, len(window))
+            if ranges is not None:
+                return ranges
+        ranges = await self._groups(len(window), prompt, usage)
+        self._checkpoints.write(key, json.dumps(ranges))
+        return ranges
+
+    async def _groups(
+        self, count: int, prompt: str, usage: ChunkingUsage | None
+    ) -> list[tuple[int, int]]:
         for _ in range(2):
             raw = await self._llm.generate(system=SYSTEM_PROMPT, prompt=prompt)
+            if usage is not None:
+                usage.input_tokens += raw.input_tokens or 0
+                usage.output_tokens += raw.output_tokens or 0
             parsed = _parse_ranges(raw.text, count)
             if parsed is not None:
                 return parsed

@@ -65,12 +65,8 @@ class AnthropicLLM:
                 messages=[{"role": "user", "content": prompt}],
                 output_config={"effort": "low"},
             )
-        except (
-            anthropic.RateLimitError,
-            anthropic.APIConnectionError,
-            anthropic.InternalServerError,
-        ) as e:
-            raise LLMUnavailableError() from e
+        except (anthropic.APIError, httpx2.TransportError) as error:
+            raise LLMUnavailableError() from error
 
         return Generation(
             text="".join(b.text for b in response.content if b.type == "text"),
