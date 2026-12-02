@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Any, cast
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
+
+    @field_validator("quality_access_key", mode="before")
+    @classmethod
+    def blank_quality_key_is_unset(cls, value: object) -> object:
+        # `QUALITY_ACCESS_KEY=` vacía (como en .env.example) apaga el panel.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @property
     def parsed_cors_origins(self) -> list[str]:

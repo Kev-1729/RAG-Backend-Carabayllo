@@ -243,6 +243,36 @@ def test_short_access_keys_are_rejected_by_the_settings() -> None:
         )
 
 
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_access_key_in_the_environment_turns_the_panel_off(
+    monkeypatch: MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("QUALITY_ACCESS_KEY", value)
+    settings = config.Settings(
+        api_access_secret=SecretStr(TEST_ACCESS_SECRET),
+        _env_file=None,  # type: ignore[call-arg]
+        anthropic_api_key=SecretStr("test"),
+        llm_model="test-model",
+        database_url=SecretStr("postgresql+asyncpg://test:test@localhost/test"),
+        voyage_api_key=SecretStr("test"),
+    )
+    assert settings.quality_access_key is None
+
+
+def test_access_key_from_the_environment_is_kept(monkeypatch: MonkeyPatch) -> None:
+    monkeypatch.setenv("QUALITY_ACCESS_KEY", KEY)
+    settings = config.Settings(
+        api_access_secret=SecretStr(TEST_ACCESS_SECRET),
+        _env_file=None,  # type: ignore[call-arg]
+        anthropic_api_key=SecretStr("test"),
+        llm_model="test-model",
+        database_url=SecretStr("postgresql+asyncpg://test:test@localhost/test"),
+        voyage_api_key=SecretStr("test"),
+    )
+    assert settings.quality_access_key is not None
+    assert settings.quality_access_key.get_secret_value() == KEY
+
+
 def test_cors_allows_patch_for_the_rating_reason(monkeypatch: MonkeyPatch) -> None:
     from src import main
 
