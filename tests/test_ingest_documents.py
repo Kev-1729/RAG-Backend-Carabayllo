@@ -442,3 +442,27 @@ async def test_unexpected_error_is_reported_logged_and_next_file_is_ingested(
     assert "primera.pdf" in report.usage
     assert "Error inesperado al ingerir primera.pdf" in caplog.text
     assert caplog.records[0].exc_info is not None
+
+
+async def test_embedding_outage_while_chunking_is_reported_as_chunking_failure() -> (
+    None
+):
+    class UnavailableChunker(FakeChunker):
+        async def split(
+            self,
+            pages: tuple[Page, ...],
+            *,
+            document_sha256: str = "",
+            usage: ChunkingUsage | None = None,
+        ) -> list[tuple[int, str]]:
+            raise EmbeddingUnavailableError()
+
+    repository = FakeRepository()
+    report = await make_use_case(
+        tributos_loader(), repository, UnavailableChunker()
+    ).execute([SourceFile(name="tributos.pdf", content=TRIBUTOS)])
+
+    assert report.failed == [
+        ("tributos.pdf", "el proveedor de troceado no está disponible")
+    ]
+    assert repository.saved == {}

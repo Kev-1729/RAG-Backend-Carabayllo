@@ -155,7 +155,8 @@ class IngestDocuments:
         except InvalidChunkingError as error:
             report.failed.append((source.name, str(error)))
             return
-        except LLMUnavailableError:
+        except (LLMUnavailableError, EmbeddingUnavailableError):
+            # El troceado por embeddings también llama a Voyage.
             report.failed.append(
                 (source.name, "el proveedor de troceado no está disponible")
             )
