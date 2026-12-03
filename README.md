@@ -734,8 +734,9 @@ Voyage calcula un vector por párrafo y el troceado corta entre dos párrafos
 consecutivos cuando su distancia coseno supera el percentil 90 de las distancias del
 documento. Los párrafos de menos de 80 caracteres, como títulos o números de
 artículo, se unen al siguiente antes de compararlos, para no separar un encabezado de
-su contenido. Cada grupo se empaqueta después hasta `CHUNK_SIZE`, igual que con el
-LLM. No consume tokens de Claude, así que el reporte no muestra tokens del troceado;
+su contenido. Un grupo que supera `CHUNK_SIZE` se parte por su salto más marcado
+hasta que cada parte cabe, y las partes contiguas que caben juntas se vuelven a unir;
+así el corte por tamaño tampoco separa un título de su párrafo. No consume tokens de Claude, así que el reporte no muestra tokens del troceado;
 a cambio, el texto del documento se envía dos veces a Voyage (párrafos y fragmentos)
 y con el límite de una cuenta sin método de pago tarda más. `--checkpoint-dir` solo
 se usa con `--chunker claude`, que sigue siendo el valor por defecto.

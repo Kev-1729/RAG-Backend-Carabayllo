@@ -18,8 +18,10 @@ class EmbeddingChunker:
     """Agrupa párrafos por cambios de tema medidos con embeddings, sin usar un LLM.
 
     Calcula un vector por párrafo y corta donde la distancia coseno entre párrafos
-    consecutivos es atípicamente alta dentro del documento. Cada grupo se empaqueta
-    después hasta max_chars, igual que en el troceado con el LLM.
+    consecutivos es atípicamente alta dentro del documento. Un grupo que supera
+    max_chars se parte por su salto más marcado, una y otra vez, y las partes
+    contiguas que caben juntas se vuelven a unir. Así el corte por tamaño también cae
+    donde cambia el contenido y nunca separa un título de su párrafo.
     """
 
     def __init__(
@@ -57,25 +59,55 @@ class EmbeddingChunker:
             return []
 
         units = self._units(numbered)
-        groups = [units[0]]
+        distances: list[float] = []
         if len(units) > 1:
             vectors = await self._embedder.embed_documents(
-                ["\n\n".join(text for _, text in unit) for unit in units]
+                [_joined([unit]) for unit in units]
             )
             distances = [
                 _cosine_distance(left, right) for left, right in pairwise(vectors)
             ]
+
+        groups: list[tuple[int, int]] = []
+        first = 0
+        if distances:
             threshold = _percentile(distances, self._break_percentile)
-            for unit, distance in zip(units[1:], distances, strict=True):
+            for index, distance in enumerate(distances, start=1):
                 if distance > threshold:
-                    groups.append(unit)
-                else:
-                    groups[-1] = groups[-1] + unit
+                    groups.append((first, index))
+                    first = index
+        groups.append((first, len(units)))
 
         pieces: list[tuple[int, str]] = []
-        for group in groups:
-            pieces.extend(pack_paragraphs(group, self._max_chars))
+        for start, end in groups:
+            parts = [
+                (units[a][0][0], _joined(units[a:b]))
+                for a, b in self._divide(units, distances, start, end)
+            ]
+            pieces.extend(pack_paragraphs(parts, self._max_chars))
         return pieces
+
+    def _divide(
+        self,
+        units: list[list[tuple[int, str]]],
+        distances: list[float],
+        start: int,
+        end: int,
+    ) -> list[tuple[int, int]]:
+        """Parte las unidades [start, end) por su salto más marcado hasta que cada
+        parte quepa en max_chars o sea una sola unidad."""
+        result: list[tuple[int, int]] = []
+        pending = [(start, end)]
+        while pending:
+            a, b = pending.pop()
+            if b - a == 1 or len(_joined(units[a:b])) <= self._max_chars:
+                result.append((a, b))
+                continue
+            # distances[i] separa la unidad i de la i + 1.
+            cut = max(range(a, b - 1), key=lambda i: distances[i]) + 1
+            # Se apila primero la mitad derecha para procesar en orden.
+            pending.extend([(cut, b), (a, cut)])
+        return result
 
     def _units(self, numbered: list[tuple[int, str]]) -> list[list[tuple[int, str]]]:
         """Párrafos que se comparan entre sí: los cortos van con el siguiente."""
@@ -110,3 +142,7 @@ def _percentile(values: list[float], percentile: float) -> float:
     lower = math.floor(position)
     upper = math.ceil(position)
     return ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+
+
+def _joined(units: list[list[tuple[int, str]]]) -> str:
+    return "\n\n".join(text for unit in units for _, text in unit)

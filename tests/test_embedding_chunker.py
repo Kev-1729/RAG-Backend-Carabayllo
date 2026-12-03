@@ -144,3 +144,40 @@ def test_percentile_interpolates_like_numpy() -> None:
     assert _percentile(values, 100) == 0.4
     assert _percentile(values, 50) == pytest.approx(0.25)
     assert _percentile(values, 90) == pytest.approx(0.37)
+
+
+async def test_oversized_group_is_split_at_its_sharpest_change() -> None:
+    # Con el percentil 100 no hay cortes por tema: todo es un grupo demasiado grande.
+    tail = f"Licencias\n\n{LICENCIA_1}\n\n{LICENCIA_2}"
+    chunker = EmbeddingChunker(
+        TopicEmbedder(), max_chars=len(tail), break_percentile=100
+    )
+
+    pieces = await chunker.split(pages((PAGO_1, "Licencias", LICENCIA_1, LICENCIA_2)))
+
+    # Empaquetar párrafo por párrafo dejaría «Licencias» al final del primer fragmento.
+    assert pieces == [(1, PAGO_1), (1, tail)]
+
+
+async def test_parts_of_a_split_group_are_joined_when_they_fit() -> None:
+    class SteppedEmbedder(TopicEmbedder):
+        async def embed_documents(self, texts: list[str]) -> list[tuple[float, ...]]:
+            # Saltos crecientes: el más marcado está entre el tercero y el cuarto.
+            steps: list[tuple[float, ...]] = [
+                (1.0, 0.0),
+                (1.0, 0.1),
+                (1.0, 0.3),
+                (0.0, 1.0),
+            ]
+            return steps[: len(texts)]
+
+    texts = (PAGO_1, PAGO_2, PAGO_3, LICENCIA_1)
+    chunker = EmbeddingChunker(
+        SteppedEmbedder(),
+        max_chars=len(PAGO_1) + len(PAGO_2) + 2,
+        break_percentile=100,
+    )
+
+    pieces = await chunker.split(pages(texts))
+
+    assert pieces == [(1, f"{PAGO_1}\n\n{PAGO_2}"), (1, PAGO_3), (1, LICENCIA_1)]
