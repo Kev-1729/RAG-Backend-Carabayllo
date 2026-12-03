@@ -1,4 +1,5 @@
 import math
+import re
 from itertools import pairwise
 
 from src.application.ingest.checkpoints import ChunkingUsage
@@ -12,6 +13,19 @@ DEFAULT_BREAK_PERCENTILE = 90.0
 # Un párrafo más corto (un título, un número de artículo) se une al siguiente antes de
 # calcular su vector, para no cortar entre un encabezado y su contenido.
 DEFAULT_MIN_PARAGRAPH_CHARS = 80
+# Se suma a la distancia antes de una unidad que abre una sección (artículo, título,
+# capítulo...), para que el corte prefiera caer ahí sin obligarlo. Las distancias
+# típicas entre párrafos de una norma rondan 0,3 y el percentil 90, 0,5.
+DEFAULT_HEADING_BONUS = 0.2
+
+# Inicio de un artículo, título, capítulo, sección, disposición o de una disposición
+# numerada con ordinal («PRIMERA.-», «ÚNICA.-»).
+_HEADING = re.compile(
+    r"^(?:art[íi]culo|t[íi]tulo|cap[íi]tulo|secci[óo]n|disposici[óo]n(?:es)?\b|"
+    r"(?:primera|segunda|tercera|cuarta|quinta|sexta|s[ée]ptima|octava|novena|"
+    r"d[ée]cima|[úu]nica)\s*\.?\s*-)",
+    re.IGNORECASE,
+)
 
 
 class EmbeddingChunker:
@@ -21,7 +35,9 @@ class EmbeddingChunker:
     consecutivos es atípicamente alta dentro del documento. Un grupo que supera
     max_chars se parte por su salto más marcado, una y otra vez, y las partes
     contiguas que caben juntas se vuelven a unir. Así el corte por tamaño también cae
-    donde cambia el contenido y nunca separa un título de su párrafo.
+    donde cambia el contenido y nunca separa un título de su párrafo. Antes de un
+    encabezado (artículo, título, capítulo...) la distancia recibe un bono, de modo
+    que los cortes tienden a coincidir con la estructura de la norma.
     """
 
     def __init__(
@@ -31,6 +47,7 @@ class EmbeddingChunker:
         *,
         break_percentile: float = DEFAULT_BREAK_PERCENTILE,
         min_paragraph_chars: int = DEFAULT_MIN_PARAGRAPH_CHARS,
+        heading_bonus: float = DEFAULT_HEADING_BONUS,
     ) -> None:
         if max_chars <= 0:
             raise ValueError("max_chars must be positive")
@@ -38,10 +55,13 @@ class EmbeddingChunker:
             raise ValueError("break_percentile must be between 0 and 100")
         if min_paragraph_chars < 0:
             raise ValueError("min_paragraph_chars must not be negative")
+        if heading_bonus < 0:
+            raise ValueError("heading_bonus must not be negative")
         self._embedder = embedder
         self._max_chars = max_chars
         self._break_percentile = break_percentile
         self._min_paragraph_chars = min_paragraph_chars
+        self._heading_bonus = heading_bonus
 
     async def split(
         self,
@@ -64,8 +84,14 @@ class EmbeddingChunker:
             vectors = await self._embedder.embed_documents(
                 [_joined([unit]) for unit in units]
             )
+            # distances[i] separa la unidad i de la i + 1: el bono va cuando la i + 1
+            # abre una sección. Cuenta para el umbral y para el corte por tamaño.
             distances = [
-                _cosine_distance(left, right) for left, right in pairwise(vectors)
+                _cosine_distance(left, right)
+                + (self._heading_bonus if _HEADING.match(unit[0][1]) else 0.0)
+                for (left, right), unit in zip(
+                    pairwise(vectors), units[1:], strict=True
+                )
             ]
 
         groups: list[tuple[int, int]] = []

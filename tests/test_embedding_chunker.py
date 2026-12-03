@@ -130,6 +130,7 @@ async def test_embedding_outage_propagates() -> None:
         {"max_chars": 1000, "break_percentile": -1},
         {"max_chars": 1000, "break_percentile": 101},
         {"max_chars": 1000, "min_paragraph_chars": -1},
+        {"max_chars": 1000, "heading_bonus": -0.1},
     ],
 )
 def test_rejects_invalid_settings(kwargs: dict[str, float]) -> None:
@@ -181,3 +182,38 @@ async def test_parts_of_a_split_group_are_joined_when_they_fit() -> None:
     pieces = await chunker.split(pages(texts))
 
     assert pieces == [(1, f"{PAGO_1}\n\n{PAGO_2}"), (1, PAGO_3), (1, LICENCIA_1)]
+
+
+ARTICULO = "Artículo 2.- Del fraccionamiento"
+
+
+async def test_prefers_to_cut_before_a_heading() -> None:
+    # Mismo tema en todo el texto: sin el bono no habría ningún corte.
+    chunker = EmbeddingChunker(TopicEmbedder(), max_chars=10_000)
+
+    pieces = await chunker.split(pages((PAGO_1, PAGO_2, ARTICULO, PAGO_3)))
+
+    assert pieces == [
+        (1, f"{PAGO_1}\n\n{PAGO_2}"),
+        (1, f"{ARTICULO}\n\n{PAGO_3}"),
+    ]
+
+
+async def test_heading_bonus_can_be_turned_off() -> None:
+    chunker = EmbeddingChunker(TopicEmbedder(), max_chars=10_000, heading_bonus=0)
+
+    pieces = await chunker.split(pages((PAGO_1, PAGO_2, ARTICULO, PAGO_3)))
+
+    assert pieces == [(1, f"{PAGO_1}\n\n{PAGO_2}\n\n{ARTICULO}\n\n{PAGO_3}")]
+
+
+async def test_oversized_group_is_split_before_a_heading() -> None:
+    # Sin cortes por tema (percentil 100) ni saltos de contenido: decide el bono.
+    head = f"{PAGO_1}\n\n{PAGO_2}"
+    chunker = EmbeddingChunker(
+        TopicEmbedder(), max_chars=len(head) + 50, break_percentile=100
+    )
+
+    pieces = await chunker.split(pages((PAGO_1, PAGO_2, "PRIMERA.- Vigencia", PAGO_3)))
+
+    assert pieces == [(1, head), (1, f"PRIMERA.- Vigencia\n\n{PAGO_3}")]

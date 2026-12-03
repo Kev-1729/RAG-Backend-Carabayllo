@@ -736,8 +736,16 @@ documento. Los párrafos de menos de 80 caracteres, como títulos o números de
 artículo, se unen al siguiente antes de compararlos, para no separar un encabezado de
 su contenido. Un grupo que supera `CHUNK_SIZE` se parte por su salto más marcado
 hasta que cada parte cabe, y las partes contiguas que caben juntas se vuelven a unir;
-así el corte por tamaño tampoco separa un título de su párrafo. No consume tokens de Claude, así que el reporte no muestra tokens del troceado;
-a cambio, el texto del documento se envía dos veces a Voyage (párrafos y fragmentos)
+así el corte por tamaño tampoco separa un título de su párrafo.
+
+Los embeddings no ven la estructura de una norma, así que la distancia antes de un
+párrafo que empieza con «Artículo», «Título», «Capítulo», «Sección», «Disposiciones»
+o un ordinal como «PRIMERA.-» recibe un bono de 0,2. Las distancias típicas entre
+párrafos rondan 0,3, de modo que el corte prefiere caer al inicio de un artículo sin
+que sea obligatorio. El bono cuenta tanto para el umbral del percentil como para el
+corte por tamaño.
+
+No consume tokens de Claude, así que el reporte no muestra tokens del troceado; a cambio, el texto del documento se envía dos veces a Voyage (párrafos y fragmentos)
 y con el límite de una cuenta sin método de pago tarda más. `--checkpoint-dir` solo
 se usa con `--chunker claude`, que sigue siendo el valor por defecto.
 
