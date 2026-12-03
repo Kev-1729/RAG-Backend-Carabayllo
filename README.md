@@ -579,7 +579,7 @@ WHERE id = 'UUID de la respuesta';
 python -m src.interfaces.cli.ingest "ruta/a/la/carpeta"
 ```
 
-Lee los PDF de la carpeta, extrae párrafos (pypdf en modo layout) y pide al LLM que los agrupe por significado. El modelo solo devuelve rangos JSON; el texto de cada chunk es el original. Un chunk puede abarcar varias páginas si pertenecen al mismo grupo semántico. `CHUNK_SIZE` limita grupos de varios párrafos; un párrafo individual no se corta. El campo `page` guarda la página del primer párrafo de cada fragmento, por lo que las referencias indican su página inicial y el contenido puede continuar en páginas posteriores. Los documentos largos se envían al modelo por ventanas consecutivas de unos 60 000 caracteres (los grupos no cruzan el borde de una ventana), para no superar el contexto del modelo. Luego Voyage genera los embeddings, calculados sobre el título del documento seguido del texto del fragmento para que conserve de qué trámite habla; lo que se guarda y se entrega a Claude es solo el texto del fragmento. Los vectores se guardan en `chunks`, junto al registro del documento en `documents`.
+Lee los PDF de la carpeta, extrae párrafos (pypdf en modo layout) y pide al LLM que los agrupe por significado. El modelo solo devuelve rangos JSON; el texto de cada chunk es el original. Un chunk puede abarcar varias páginas si pertenecen al mismo grupo semántico. `CHUNK_SIZE` limita grupos de varios párrafos; un párrafo individual no se corta. Los párrafos se separan por líneas en blanco; cuando un PDF no las tiene (OCR o texto regenerado) y una página entera llega como un solo bloque de más de 1200 caracteres, se separa en los renglones que terminan en «.», «:» o «;», y lo que aún pase de 1200 se parte por oraciones (o por palabras, si una oración sola no cabe), sin cambiar el texto. El campo `page` guarda la página del primer párrafo de cada fragmento, por lo que las referencias indican su página inicial y el contenido puede continuar en páginas posteriores. Los documentos largos se envían al modelo por ventanas consecutivas de unos 60 000 caracteres (los grupos no cruzan el borde de una ventana), para no superar el contexto del modelo. Luego Voyage genera los embeddings, calculados sobre el título del documento seguido del texto del fragmento para que conserve de qué trámite habla; lo que se guarda y se entrega a Claude es solo el texto del fragmento. Los vectores se guardan en `chunks`, junto al registro del documento en `documents`.
 
 El reporte indica, por archivo ingerido, cuántas páginas y fragmentos quedaron. Los documentos ya ingeridos se omiten (por su `sha256`). Un archivo ilegible, un PDF dañado o un agrupado inválido se reporta sin detener el resto. Si Voyage no responde, ese archivo se reporta como fallido y la ingesta sigue con el siguiente. Lo mismo ocurre si el LLM del troceado no responde, si la base de datos no está disponible o ante un error no previsto, que además queda en el log con su traza; el informe se imprime siempre. Si otro proceso guarda el mismo contenido mientras tanto, el archivo se reporta como omitido. Al volver a correr el comando se omiten los documentos que ya estaban guardados.
 
@@ -721,3 +721,33 @@ ventana, el modelo y los prompts. La CLI informa los tokens de entrada y salida
 por documento y en total para las respuestas recibidas del modelo durante esa
 ejecución. Los aciertos de caché suman cero, y los reintentos con respuesta del
 modelo se contabilizan.
+
+### Troceado por embeddings
+
+La opción `--chunker embeddings` agrupa los párrafos sin llamar a Claude:
+
+```bash
+python -m src.interfaces.cli.ingest "ruta/a/la/carpeta" --chunker embeddings
+```
+
+Voyage calcula un vector por párrafo y el troceado corta entre dos párrafos
+consecutivos cuando su distancia coseno supera el percentil 90 de las distancias del
+documento. Los párrafos de menos de 80 caracteres, como títulos o números de
+artículo, se unen al siguiente antes de compararlos, para no separar un encabezado de
+su contenido. Un grupo que supera `CHUNK_SIZE` se parte por su salto más marcado
+hasta que cada parte cabe, y las partes contiguas que caben juntas se vuelven a unir;
+así el corte por tamaño tampoco separa un título de su párrafo.
+
+Los embeddings no ven la estructura de una norma, así que la distancia antes de un
+párrafo que empieza con «Artículo», «Título», «Capítulo», «Sección», «Disposiciones»
+o un ordinal como «PRIMERA.-» recibe un bono de 0,2. Las distancias típicas entre
+párrafos rondan 0,3, de modo que el corte prefiere caer al inicio de un artículo sin
+que sea obligatorio. El bono cuenta tanto para el umbral del percentil como para el
+corte por tamaño.
+
+No consume tokens de Claude, así que el reporte no muestra tokens del troceado; a cambio, el texto del documento se envía dos veces a Voyage (párrafos y fragmentos)
+y con el límite de una cuenta sin método de pago tarda más. `--checkpoint-dir` solo
+se usa con `--chunker claude`, que sigue siendo el valor por defecto.
+
+Los documentos ya guardados no se vuelven a trocear: para comparar ambos métodos hay
+que ingerir en una base de desarrollo vacía.

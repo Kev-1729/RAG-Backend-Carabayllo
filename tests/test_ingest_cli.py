@@ -79,3 +79,63 @@ async def test_without_a_manifest_nothing_is_reported_as_missing(
     report = await cli.ingest(tmp_path)
 
     assert report.without_provenance == []
+
+
+async def test_chunker_and_checkpoints_reach_the_container(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.pdf").write_bytes(b"a")
+    use_case = AsyncMock()
+    use_case.execute.return_value = IngestionReport()
+    context = AsyncMock()
+    context.__aenter__.return_value = use_case
+    factory = Mock(return_value=context)
+    monkeypatch.setattr(cli, "ingest_documents", factory)
+
+    await cli.ingest(tmp_path, chunker="embeddings")
+
+    factory.assert_called_once_with(checkpoint_dir=None, chunker="embeddings")
+
+
+def test_main_rejects_checkpoints_with_the_embedding_chunker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    factory = Mock()
+    monkeypatch.setattr(cli, "ingest_documents", factory)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "ingest",
+            str(tmp_path),
+            "--chunker",
+            "embeddings",
+            "--checkpoint-dir",
+            str(tmp_path),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 2
+    factory.assert_not_called()
+
+
+def test_main_hides_token_usage_with_the_embedding_chunker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from src.application.ingest.checkpoints import ChunkingUsage
+
+    report = IngestionReport(usage={"a.pdf": ChunkingUsage()})
+    ingest = AsyncMock(return_value=report)
+    monkeypatch.setattr(cli, "ingest", ingest)
+    monkeypatch.setattr(
+        "sys.argv", ["ingest", str(tmp_path), "--chunker", "embeddings"]
+    )
+
+    assert cli.main() == 0
+
+    ingest.assert_awaited_once_with(
+        tmp_path, None, None, checkpoint_dir=None, chunker="embeddings"
+    )
+    assert "Tokens del troceado" not in capsys.readouterr().out

@@ -3,6 +3,7 @@ import json
 import re
 
 from src.application.ingest.checkpoints import ChunkingUsage, WindowCheckpoints
+from src.application.ingest.packing import pack_paragraphs
 from src.domain.entities import Page
 from src.domain.exceptions import InvalidChunkingError
 from src.domain.ports import LLM
@@ -64,7 +65,7 @@ class SemanticChunker:
         pieces: list[tuple[int, str]] = []
         for start, end in ranges:
             group = numbered[start - 1 : end]
-            pieces.extend(self._pack(group))
+            pieces.extend(pack_paragraphs(group, self._max_chars))
         return pieces
 
     def _windows(self, numbered: list[tuple[int, str]]) -> list[tuple[int, int]]:
@@ -119,26 +120,6 @@ class SemanticChunker:
             if parsed is not None:
                 return parsed
         raise InvalidChunkingError("el modelo no devolvió grupos de párrafos válidos")
-
-    def _pack(self, group: list[tuple[int, str]]) -> list[tuple[int, str]]:
-        packed: list[list[tuple[int, str]]] = []
-        current: list[tuple[int, str]] = []
-        current_len = 0
-        for item in group:
-            text_len = len(item[1])
-            extra = text_len if not current else text_len + 2
-            if current and current_len + extra > self._max_chars:
-                packed.append(current)
-                current = [item]
-                current_len = text_len
-            else:
-                current.append(item)
-                current_len += extra
-        if current:
-            packed.append(current)
-        return [
-            (items[0][0], "\n\n".join(text for _, text in items)) for items in packed
-        ]
 
 
 def _user_prompt(numbered: list[tuple[int, str]]) -> str:
