@@ -721,3 +721,24 @@ ventana, el modelo y los prompts. La CLI informa los tokens de entrada y salida
 por documento y en total para las respuestas recibidas del modelo durante esa
 ejecución. Los aciertos de caché suman cero, y los reintentos con respuesta del
 modelo se contabilizan.
+
+### Troceado por embeddings
+
+La opción `--chunker embeddings` agrupa los párrafos sin llamar a Claude:
+
+```bash
+python -m src.interfaces.cli.ingest "ruta/a/la/carpeta" --chunker embeddings
+```
+
+Voyage calcula un vector por párrafo y el troceado corta entre dos párrafos
+consecutivos cuando su distancia coseno supera el percentil 90 de las distancias del
+documento. Los párrafos de menos de 80 caracteres, como títulos o números de
+artículo, se unen al siguiente antes de compararlos, para no separar un encabezado de
+su contenido. Cada grupo se empaqueta después hasta `CHUNK_SIZE`, igual que con el
+LLM. No consume tokens de Claude, así que el reporte no muestra tokens del troceado;
+a cambio, el texto del documento se envía dos veces a Voyage (párrafos y fragmentos)
+y con el límite de una cuenta sin método de pago tarda más. `--checkpoint-dir` solo
+se usa con `--chunker claude`, que sigue siendo el valor por defecto.
+
+Los documentos ya guardados no se vuelven a trocear: para comparar ambos métodos hay
+que ingerir en una base de desarrollo vacía.
